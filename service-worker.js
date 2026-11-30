@@ -3,7 +3,7 @@
 // sem internet). Estratégia: cache-first para assets estáticos, com atualização em
 // segundo plano; index.html sempre disponível offline como fallback de navegação.
 
-const CACHE_VERSION = 'metodo-pleno-v49';
+const CACHE_VERSION = 'metodo-pleno-v50';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -35,6 +35,7 @@ const PRECACHE_URLS = [
   './js/profile.js',
   './js/license.js',
   './js/birthday.js',
+  './js/student-files.js',
   './js/documents.js',
   './js/jspdf.umd.min.js',
   './js/registration.js',
