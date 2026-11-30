@@ -223,6 +223,9 @@ async function autoSnapshot(force) {
       if (mark && mark.students) autoLsSet(AUTO.markKey, { ...mark, students: 0, at });
       return false;
     }
+    // Os anexos (PDF/fotos) não entram na cópia automática: ficam só na store e no Backup (JSON).
+    // Sem a chave, a recuperação automática não apaga os anexos existentes (importAll ignora).
+    delete data.studentFiles;
     data.autoSnapshotAt = at;
     const json = JSON.stringify(data);
     let cacheOk = false, lsOk = false, lite = false;
@@ -357,4 +360,4 @@ window.StorageGuard = Object.assign(StorageGuard, { refresh: sgRefresh, request:
 window.BackupModule = { exportBackup, importBackup, daysSinceBackup, needsBackupReminder };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['backup.js'] = 'v1.19.4';
+(window.MP_BUILD = window.MP_BUILD || {})['backup.js'] = 'v1.25.0';

@@ -186,7 +186,7 @@ function signedDocsOf(student, type) {
   return (student?.signedDocs || []).filter((d) => d.type === type).sort((a, b) => (b.signedAt || '').localeCompare(a.signedAt || ''));
 }
 
-function orientationsStatus(student) {
+function orientationsStatusBase(student) {
   const last = signedDocsOf(student, 'orientacoes')[0];
   if (!last) return { code: 'pendente', level: 'alto', text: 'Orientações: assinatura pendente', last: null };
   const current = docHash(renderOrientationsText());
@@ -194,13 +194,40 @@ function orientationsStatus(student) {
   return { code: 'assinada', level: 'leve', text: `Orientações assinadas em ${Utils.formatDateBR(last.signedAt.slice(0, 10))}`, last };
 }
 
-function parqSignStatus(student) {
+function parqSignStatusBase(student) {
   const parq = student?.anamnesis?.parq;
   if (!parq || !parq.date) return { code: 'sem_parq', level: 'moderado', text: 'PAR-Q: triagem ainda não aplicada (aba Anamnese)', last: null };
   const last = signedDocsOf(student, 'parq')[0];
   if (!last) return { code: 'pendente', level: 'alto', text: 'PAR-Q: assinatura pendente', last: null };
   if (last.hash !== docHash(parqDocText(parq))) return { code: 'desatualizada', level: 'moderado', text: `PAR-Q: triagem alterada após a assinatura de ${Utils.formatDateBR(last.signedAt.slice(0, 10))} — colher nova assinatura`, last };
   return { code: 'assinada', level: 'leve', text: `PAR-Q assinado em ${Utils.formatDateBR(last.signedAt.slice(0, 10))}`, last };
+}
+
+// Documento assinado fora do app (papel digitalizado, foto ou gov.br) e anexado ao aluno (v1.25.0):
+// vale como assinado quando não há assinatura na tela vigente.
+function attachedStatus(student, type, label) {
+  const f = window.StudentFiles ? StudentFiles.last(student, type) : null;
+  if (!f) return null;
+  return { code: 'assinada', level: 'leve', text: `${label}: documento assinado anexado (${Utils.formatDateBR(f.signedAt)})`, last: null, attached: f };
+}
+
+function orientationsStatus(student) {
+  const base = orientationsStatusBase(student);
+  return base.code === 'assinada' ? base : (attachedStatus(student, 'orientacoes', 'Orientações') || base);
+}
+
+function parqSignStatus(student) {
+  const base = parqSignStatusBase(student);
+  return base.code === 'assinada' ? base : (attachedStatus(student, 'parq', 'PAR-Q') || base);
+}
+
+// Anamnese: só há "assinada" (anexo). Pendente apenas se o aluno já tem anamnese preenchida.
+function anamneseSignStatus(student) {
+  const att = attachedStatus(student, 'anamnese', 'Anamnese');
+  if (att) return att;
+  const a = student?.anamnesis;
+  const filled = !!a && Object.keys(a).some((k) => k !== 'parq' && a[k] != null && a[k] !== '' && !(Array.isArray(a[k]) && !a[k].length));
+  return filled ? { code: 'pendente', level: 'alto', text: 'Anamnese: assinatura pendente', last: null } : null;
 }
 
 // ---------- Assinatura na tela ----------
@@ -674,10 +701,11 @@ function settingsBind(container) {
 // ---------- Administrativo: documentos pendentes ----------
 function adminCardHtml(students) {
   const esc = Utils.escapeHtml;
-  const rows = students.map((s) => ({ s, ori: orientationsStatus(s), pq: parqSignStatus(s) }))
-    .filter((r) => r.ori.code !== 'assinada' || (r.pq.code !== 'assinada' && r.pq.code !== 'sem_parq'))
+  const rows = students.map((s) => ({ s, ori: orientationsStatus(s), pq: parqSignStatus(s), an: anamneseSignStatus(s) }))
+    .filter((r) => r.ori.code !== 'assinada' || (r.pq.code !== 'assinada' && r.pq.code !== 'sem_parq') || (r.an && r.an.code === 'pendente'))
     .sort((a, b) => a.s.name.localeCompare(b.s.name, 'pt-BR'));
   const label = (st) => {
+    if (!st) return '<span class="mp-sub">—</span>';
     const map = { assinada: ['leve', 'Assinado'], pendente: ['alto', 'Pendente'], desatualizada: ['moderado', 'Nova assinatura'], sem_parq: ['moderado', 'Sem triagem'] };
     const [lvl, txt] = map[st.code] || ['moderado', st.code];
     return `<span class="mp-pill mp-pill-${lvl}">${txt}</span>`;
@@ -685,12 +713,12 @@ function adminCardHtml(students) {
   return `
   <div class="mp-card" style="margin-top:20px;">
     <h3>📄 Documentos pendentes de assinatura</h3>
-    <div class="mp-sub" style="margin-top:10px;">Alunos que ainda não assinaram as orientações vigentes ou o PAR-Q atual. Para colher a assinatura, abra o aluno em Cadastro do Aluno → Documentos.</div>
+    <div class="mp-sub" style="margin-top:10px;">Alunos que ainda não assinaram as orientações vigentes, o PAR-Q atual ou a anamnese. Vale a assinatura na tela ou o documento assinado anexado. Para colher ou anexar, abra o aluno em Cadastro do Aluno → Documentos.</div>
     ${rows.length ? `
     <div class="mp-table-scroll" style="margin-top:14px;">
     <table class="mp-table">
-      <thead><tr><th>Aluno</th><th>Orientações</th><th>PAR-Q</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr><td><button type="button" class="mp-link-btn" data-doc-student="${r.s.id}">${esc(r.s.name)}</button></td><td>${label(r.ori)}</td><td>${label(r.pq)}</td></tr>`).join('')}</tbody>
+      <thead><tr><th>Aluno</th><th>Orientações</th><th>PAR-Q</th><th>Anamnese</th></tr></thead>
+      <tbody>${rows.map((r) => `<tr><td><button type="button" class="mp-link-btn" data-doc-student="${r.s.id}">${esc(r.s.name)}</button></td><td>${label(r.ori)}</td><td>${label(r.pq)}</td><td>${label(r.an)}</td></tr>`).join('')}</tbody>
     </table>
     </div>` : '<div class="mp-sub" style="margin:14px 0 0;">Todos os documentos estão assinados. ✓</div>'}
   </div>`;
@@ -709,6 +737,7 @@ window.StudentDocs = {
   renderOrientationsText,
   orientationsStatus,
   parqSignStatus,
+  anamneseSignStatus,
   openSignModal,
   registrationCardHtml,
   registrationBind,
@@ -722,4 +751,4 @@ window.StudentDocs = {
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['documents.js'] = 'v1.17.0';
+(window.MP_BUILD = window.MP_BUILD || {})['documents.js'] = 'v1.25.0';

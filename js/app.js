@@ -1,6 +1,6 @@
 // Shell do app, cabeçalho, abas e orquestração de render — Método Pleno
 
-const APP_VERSION = 'v1.24.0';
+const APP_VERSION = 'v1.25.0';
 
 // Verificação de integridade: cada arquivo do app grava seu carimbo de versão em window.MP_BUILD.
 // Se algum arquivo estiver ausente, sem carimbo (versão antiga) ou abaixo da versão mínima daqui,
@@ -9,7 +9,7 @@ const APP_VERSION = 'v1.24.0';
 const MODULE_MIN = {
   'utils.js': 'v1.13.1',
   'constants.js': 'v1.19.8',
-  'db.js': 'v1.13.1',
+  'db.js': 'v1.25.0',
   'evaluation-data.js': 'v1.19.3',
   'charts.js': 'v1.13.1',
   'cardio.js': 'v1.19.0',
@@ -29,8 +29,9 @@ const MODULE_MIN = {
   'profile.js': 'v1.18.0',
   'license.js': 'v1.20.0',
   'birthday.js': 'v1.20.1',
-  'documents.js': 'v1.17.0',
-  'registration.js': 'v1.19.0',
+  'documents.js': 'v1.25.0',
+  'student-files.js': 'v1.25.0',
+  'registration.js': 'v1.25.0',
   'payment-logic.js': 'v1.19.7',
   'payments.js': 'v1.19.7',
   'admin.js': 'v1.19.7',
@@ -44,8 +45,8 @@ const MODULE_MIN = {
   'assessment-report.js': 'v1.24.0',
   'custom-tests.js': 'v1.22.0',
   'skinfold.js': 'v1.21.1',
-  'backup.js': 'v1.19.4',
-  'app.js': 'v1.24.0',
+  'backup.js': 'v1.25.0',
+  'app.js': 'v1.25.0',
 };
 
 function versionParts(v) {
@@ -74,7 +75,7 @@ function integrityBannerHtml() {
 const HELP_TOPICS = [
   { title: '📊 Administrativo', text: 'Visão de todos os alunos ao mesmo tempo: situação de pagamento (em dia/atrasado) e faturamento do mês.' },
   { title: '⚙️ Configurações', text: 'Perfil do Profissional (nome, CREF, contatos, logo e cor do app — usados no cabeçalho e em todos os relatórios), o texto das Orientações e regras para o aluno, as regras de desmarcação/reposição/férias e defina um PIN de acesso opcional para proteger os dados do app.' },
-  { title: 'Cadastro do Aluno', text: 'Dados pessoais, contato de emergência, atividade, plano de aulas/cobrança e atestado médico do aluno selecionado. Em "Documentos do aluno": colher a assinatura das Orientações e do PAR-Q com o dedo na tela, enviar as orientações para leitura e compartilhar os PDFs assinados pelo WhatsApp.' },
+  { title: 'Cadastro do Aluno', text: 'Dados pessoais, contato de emergência, atividade, plano de aulas/cobrança e atestado médico do aluno selecionado. Em "Documentos do aluno": colher a assinatura das Orientações e do PAR-Q com o dedo na tela, enviar as orientações para leitura e compartilhar os PDFs assinados pelo WhatsApp. Em "Documentos assinados anexados": quando o aluno devolver o documento assinado fora do app (em papel e digitalizado, fotografado ou com assinatura digital do gov.br), toque em Anexar, escolha o tipo (Orientações, PAR-Q, Anamnese, Termo de uso de imagem ou Outros), o arquivo (PDF, JPG ou PNG), a data e como foi assinado. Depois é só tocar em Ver para abrir, imprimir, compartilhar ou baixar. PDFs são guardados sem alteração (a assinatura do gov.br continua válida); fotos são reduzidas. O app não valida a assinatura digital: use o verificador oficial do gov.br. Os anexos entram no Backup (JSON), que fica maior.' },
   { title: 'Controle de Pagamento', text: 'Registro de pagamentos, ciclo de cobrança (aulas dadas/contratadas) e desmarcações/reposições/férias. Ao registrar uma desmarcação com direito, informe (ou agende depois) a data da reposição: quando você registrar treino nesse dia, o app dá baixa sozinho. Treino em dia fora da agenda fixa do aluno faz o app perguntar se foi reposição. A reposição conta como aula dada no ciclo em que acontece. O Administrativo mostra as reposições de hoje e as que estão perto do prazo.' },
   { title: 'Anamnese', text: 'Triagem PAR-Q (7 perguntas, validade de 12 meses, com alerta no Administrativo), triagem de saúde do aluno (perguntas sim/não) e perfil de entrada no treino (sedentário, destreinado ou já ativo), atualizável a qualquer momento.' },
   { title: 'Periodização', text: 'Sequência de fases sugerida pelo Roteiro Fisiológico de Progressão (perfil de entrada, objetivo, faixa etária e gênero). Você aceita, ajusta a fase inicial ou recusa; o estágio de treino acompanha a fase.' },
@@ -454,4 +455,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.24.0';
+(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.25.0';

@@ -2,7 +2,7 @@
 // Banco 100% local no dispositivo. Nenhum dado sai do navegador.
 
 const DB_NAME = 'metodoPlenoDB';
-const DB_VERSION = 7;
+const DB_VERSION = 8;
 
 const STORES = {
   students: 'students',
@@ -20,6 +20,7 @@ const STORES = {
   checkins: 'checkins',
   posturalEvaluations: 'posturalEvaluations',
   periodizations: 'periodizations',
+  studentFiles: 'studentFiles',
 };
 
 let dbPromise = null;
@@ -134,6 +135,12 @@ function openDB() {
         const s = db.createObjectStore(STORES.periodizations, { keyPath: 'id' });
         s.createIndex('byStudent', 'studentId', { unique: false });
       }
+
+      // v8 — Documentos assinados anexados ao aluno (PDF/foto). Conteúdo aqui; metadados em student.docFiles.
+      if (!db.objectStoreNames.contains(STORES.studentFiles)) {
+        const s = db.createObjectStore(STORES.studentFiles, { keyPath: 'id' });
+        s.createIndex('byStudent', 'studentId', { unique: false });
+      }
     };
 
     req.onsuccess = (event) => {
@@ -232,4 +239,4 @@ window.DB = DB;
 window.dbUuid = uuid;
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['db.js'] = 'v1.13.1';
+(window.MP_BUILD = window.MP_BUILD || {})['db.js'] = 'v1.25.0';
