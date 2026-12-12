@@ -67,10 +67,11 @@ function reportFrequency(sessions, from, to) {
 
   // semanas seguidas (janelas de 7 dias terminando em `to`, para trás, sem limite ao período)
   let streak = 0;
+  let streakBefore = 0; // quantas dessas semanas seguidas terminam antes do início do período
   for (let i = 0; i < 260; i++) {
     const end = rAddDays(to, -7 * i);
     const start = rAddDays(end, -6);
-    if (dates.some((d) => d >= start && d <= end)) streak += 1; else break;
+    if (dates.some((d) => d >= start && d <= end)) { streak += 1; if (end < from) streakBefore += 1; } else break;
   }
 
   const prevFrom = rAddDays(from, -days);
@@ -83,7 +84,7 @@ function reportFrequency(sessions, from, to) {
 
   return {
     count: inRange.length, days, avgPerWeek: r1(inRange.length / weeksFloat), weeksWithTraining, totalWeeks: nWeeks,
-    buckets, monthly: nWeeks > 20, streak, prevCount, totalUpTo, crossedMilestones: crossed,
+    buckets, monthly: nWeeks > 20, streak, streakBefore, prevCount, totalBefore, totalUpTo, crossedMilestones: crossed,
     reachedMilestone: REPORT_MILESTONES.filter((m) => m <= totalUpTo).pop() || null,
   };
 }
@@ -195,8 +196,14 @@ function reportEffort(sessions, dailyMeta, from, to, strength) {
 function reportAchievements(model) {
   const out = [];
   const f = model.freq;
-  f.crossedMilestones.forEach((m) => out.push({ icon: '🏅', text: `Alcançou a marca de ${m} treinos no total.` }));
-  if (f.streak >= 4) out.push({ icon: '🔥', text: `${f.streak} semanas seguidas treinando.` });
+  // Marcos de treinos ACUMULADOS (desde o primeiro treino), não só os do período.
+  if (f.crossedMilestones.length === 1) {
+    out.push({ icon: '🏅', text: `Chegou a ${f.crossedMilestones[0]} treinos acumulados (marco atingido neste período; antes dele eram ${f.totalBefore} ${f.totalBefore === 1 ? 'treino' : 'treinos'}).` });
+  } else if (f.crossedMilestones.length > 1) {
+    f.crossedMilestones.forEach((m) => out.push({ icon: '🏅', text: `Chegou a ${m} treinos acumulados (marco atingido neste período).` }));
+    out.push({ icon: '🧮', text: `Total acumulado: ${f.totalBefore} ${f.totalBefore === 1 ? 'treino' : 'treinos'} antes do período e ${f.totalUpTo} ao final dele.` });
+  }
+  if (f.streak >= 4) out.push({ icon: '🔥', text: `${f.streak} semanas seguidas treinando${f.streakBefore > 0 ? ' (contando também as semanas anteriores a este período)' : ''}.` });
   if (f.avgPerWeek >= 2) out.push({ icon: '📅', text: `Média de ${String(f.avgPerWeek).replace('.', ',')} treinos por semana.` });
   if (f.prevCount > 0 && f.count > f.prevCount) out.push({ icon: '⬆️', text: `Mais treinos do que no período anterior (${f.count} contra ${f.prevCount}).` });
   if (model.strength.improved.length) out.push({ icon: '💪', text: `${model.strength.improved.length} exercício(s) com mais carga ou repetições.` });
@@ -232,4 +239,4 @@ function computeReport(input) {
 window.ReportLogic = { REPORT_MILESTONES, reportPeriod, reportFrequency, reportStrength, reportFunctional, reportPhysical, reportWellbeing, reportEffort, reportAchievements, computeReport, rAddDays, rDiff };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['report-logic.js'] = 'v1.21.1';
+(window.MP_BUILD = window.MP_BUILD || {})['report-logic.js'] = 'v1.25.1';

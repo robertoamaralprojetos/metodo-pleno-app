@@ -313,6 +313,8 @@ function settingsBindEvents(container) {
   container.querySelector('#cfg-profile-save')?.addEventListener('click', async () => {
     const patch = Profile.readProfileFields(container, 'cfg');
     if (!patch.headerProfessionalName) { Utils.toast('Informe o seu nome (como deve aparecer no app e nos documentos).', 'error'); return; }
+    const idErr = Profile.validateFiscalIds(patch);
+    if (idErr) { Utils.toast(idErr, 'error'); return; }
     await saveSettingsPatch(patch);
     Utils.toast('Perfil salvo ✓', 'success');
     render();
@@ -333,4 +335,4 @@ window.generatePolicyParagraphs = generatePolicyParagraphs;
 window.SettingsView = { renderHtml: settingsRenderHtml, bindEvents: settingsBindEvents };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['settings.js'] = 'v1.23.1';
+(window.MP_BUILD = window.MP_BUILD || {})['settings.js'] = 'v1.25.1';

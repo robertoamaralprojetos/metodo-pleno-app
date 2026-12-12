@@ -80,6 +80,7 @@ const ORIENTATION_PLACEHOLDERS = [
 
 const PARQ_DECLARATION = 'Declaro que li e respondi com sinceridade todas as perguntas acima e que as informações prestadas são verdadeiras. Comprometo-me a informar imediatamente o professor sobre qualquer mudança no meu estado de saúde, novo diagnóstico, medicação ou orientação médica.';
 const ORIENTATIONS_DECLARATION = 'Li, compreendi e concordo com as orientações e regras acima.';
+const ANAMNESE_DECLARATION = 'Declaro que respondi com sinceridade todas as perguntas acima e que as informações prestadas são verdadeiras. Comprometo-me a informar imediatamente o professor sobre qualquer mudança no meu estado de saúde, novo diagnóstico, medicação ou orientação médica.';
 
 // ---------- Utilidades ----------
 function docHash(text) {
@@ -178,6 +179,33 @@ function parqDocText(parq) {
   lines.push(`- ${window.ParqTriage ? ParqTriage.resultLabel(parq?.result) : (parq?.result || '—')}`);
   if (parq?.notes) lines.push(`- Observações: ${parq.notes}`);
   lines.push(`- Data da triagem: ${Utils.formatDateBR(parq?.date)} (validade de 12 meses)`);
+  return lines.join('\n');
+}
+
+// ---------- Anamnese: texto do documento a partir das respostas salvas (v1.25.1) ----------
+function anamneseDocText(student) {
+  const a = student?.anamnesis || {};
+  const answers = a.answers || {};
+  const qs = (typeof ANAMNESE_QUESTIONS !== 'undefined' ? ANAMNESE_QUESTIONS : []);
+  const yn = (v) => (v === true ? 'SIM' : v === false ? 'NÃO' : '—');
+  const age = student?.birthDate ? Utils.calcAgeFromBirthDate(student.birthDate, Utils.todayISO()) : null;
+  const lines = [];
+  lines.push('## Dados do aluno');
+  lines.push(`- Nome: ${student?.name || '—'}`);
+  if (student?.birthDate) lines.push(`- Data de nascimento: ${Utils.formatDateBR(student.birthDate)}${age != null ? ` (${age} anos)` : ''}`);
+  lines.push('');
+  lines.push('## Perguntas');
+  qs.forEach((q, i) => {
+    const extra = q.hasFollowUp && answers[q.key] === true && a.medicationsList ? ` ${q.followUpLabel} ${a.medicationsList}` : '';
+    lines.push(`- ${i + 1}. ${q.text} Resposta: ${yn(answers[q.key])}.${extra}`);
+  });
+  lines.push('');
+  lines.push('## Histórico de atividade física');
+  if (a.sedentaryTime) lines.push(`- Tempo sem praticar atividade física regularmente: ${a.sedentaryTime}`);
+  const ep = (window.ENTRY_PROFILES || []).find((e) => e.key === a.entryProfile);
+  if (ep) lines.push(`- Perfil de entrada: ${ep.label}${a.entryProfile === 'destreinado' && a.pauseMonths != null && a.pauseMonths !== '' ? ` (pausa de ${a.pauseMonths} meses)` : ''}`);
+  if (a.entryNote) lines.push(`- Observação: ${a.entryNote}`);
+  if (a.filledAt) lines.push(`- Data do preenchimento: ${Utils.formatDateBR(a.filledAt)}`);
   return lines.join('\n');
 }
 
@@ -570,6 +598,38 @@ function shareOrientationsForReading(student) {
   });
 }
 
+// Aluno online (ou que assina fora do app): gera o PDF com as respostas e a linha de assinatura em
+// branco e abre o compartilhamento (WhatsApp etc.). O aluno assina à mão (foto/escaneia) ou com a
+// assinatura digital do gov.br e devolve; o arquivo volta pelo botão "Anexar assinado".
+function shareDocForSignature(student, type) {
+  return withPdfBusy(async () => {
+    let title; let text; let declaration; let kind;
+    if (type === 'orientacoes') {
+      title = orientationsTitle(); text = renderOrientationsText(); declaration = ORIENTATIONS_DECLARATION; kind = 'orientacoes';
+    } else if (type === 'parq') {
+      const parq = student.anamnesis?.parq;
+      if (!parq || !parq.date) { Utils.toast('Preencha e salve a triagem PAR-Q na aba Anamnese antes de enviar para assinar.', 'error'); return; }
+      title = DOC_TYPES.parq; text = parqDocText(parq); declaration = PARQ_DECLARATION; kind = 'par-q';
+    } else {
+      const an = student.anamnesis;
+      const filled = !!an && Object.keys(an).some((k) => k !== 'parq' && an[k] != null && an[k] !== '' && !(Array.isArray(an[k]) && !an[k].length));
+      if (!filled) { Utils.toast('Preencha e salve a anamnese na aba Anamnese antes de enviar para assinar.', 'error'); return; }
+      title = 'Anamnese'; text = anamneseDocText(student); declaration = ANAMNESE_DECLARATION; kind = 'anamnese';
+    }
+    const blob = await buildDocPdf(student, { title, text, declaration, record: null });
+    await sharePdfBlob(blob, `${kind}-para-assinar-${fileSlug(student.name)}.pdf`,
+      `Olá, ${student.name.split(' ')[0]}! Segue o documento "${title}" com as suas respostas. Por favor, leia e, estando de acordo, assine (à mão ou com a assinatura digital do gov.br), tire uma foto ou escaneie e me devolva por aqui. Obrigado!`);
+  });
+}
+
+// Botões "enviar para assinar" / "anexar assinado" (usados no Cadastro e na aba Anamnese).
+function bindSendButtons(container, student) {
+  container.querySelectorAll('[data-doc-send]').forEach((b) => b.addEventListener('click', () => shareDocForSignature(student, b.dataset.docSend)));
+  container.querySelectorAll('[data-doc-attach]').forEach((b) => b.addEventListener('click', () => {
+    if (window.StudentFiles) StudentFiles.openAddDialog(student, b.dataset.docAttach, () => render());
+  }));
+}
+
 // ---------- Cadastro do Aluno: card "Documentos do aluno" ----------
 function statusPill(st) { return `<span class="mp-pill mp-pill-${st.level}">${Utils.escapeHtml(st.text)}</span>`; }
 
@@ -577,12 +637,13 @@ function registrationCardHtml(student) {
   const esc = Utils.escapeHtml;
   const ori = orientationsStatus(student);
   const pq = parqSignStatus(student);
+  const an = anamneseSignStatus(student);
   const history = [...(student.signedDocs || [])].sort((a, b) => b.signedAt.localeCompare(a.signedAt));
   const btn = (attrs, label, primary) => `<button type="button" class="mp-btn ${primary ? 'mp-btn-gold' : 'mp-btn-ghost'} mp-btn-sm" ${attrs} style="${primary ? 'background:var(--verde-principal);color:#fff;' : 'border-color:var(--verde-suave);color:var(--verde-principal);'}">${label}</button>`;
   return `
   <div class="mp-card" style="margin-top:20px;" id="mp-docs-card">
     <h3>📄 Documentos do aluno</h3>
-    <div class="mp-sub" style="margin-top:10px;">Assinatura com o dedo, na tela deste aparelho. Cada assinatura guarda o texto assinado, a data e a hora, e fica salva só aqui (entra no backup).</div>
+    <div class="mp-sub" style="margin-top:10px;"><strong>Aluno presencial:</strong> assinatura com o dedo, na tela deste aparelho (cada assinatura guarda o texto, a data e a hora; fica salva só aqui e entra no backup). <strong>Aluno online:</strong> use <strong>📨 Enviar para assinar</strong> (PDF com as respostas dele), peça para assinar à mão ou pelo gov.br e devolver a foto/arquivo, e depois toque em <strong>📎 Anexar assinado</strong>.</div>
 
     <div class="mp-doc-row">
       <div class="mp-doc-row__info">
@@ -593,6 +654,8 @@ function registrationCardHtml(student) {
       <div class="mp-doc-row__actions">
         ${btn('data-doc-sign="orientacoes"', ori.code === 'assinada' ? '✍️ Assinar de novo' : '✍️ Colher assinatura', ori.code !== 'assinada')}
         ${btn('data-doc-read="orientacoes"', '📤 Enviar para leitura')}
+        ${btn('data-doc-send="orientacoes"', '📨 Enviar para assinar')}
+        ${btn('data-doc-attach="orientacoes"', '📎 Anexar assinado')}
         ${ori.last ? btn(`data-doc-pdf="${ori.last.id}"`, '📄 PDF assinado') : ''}
       </div>
     </div>
@@ -604,7 +667,20 @@ function registrationCardHtml(student) {
       </div>
       <div class="mp-doc-row__actions">
         ${pq.code === 'sem_parq' ? btn('data-doc-goto="anamnese"', 'Abrir Anamnese', true) : btn('data-doc-sign="parq"', pq.code === 'assinada' ? '✍️ Assinar de novo' : '✍️ Colher assinatura', pq.code !== 'assinada')}
+        ${pq.code === 'sem_parq' ? '' : btn('data-doc-send="parq"', '📨 Enviar para assinar')}
+        ${btn('data-doc-attach="parq"', '📎 Anexar assinado')}
         ${pq.last ? btn(`data-doc-pdf="${pq.last.id}"`, '📄 PDF assinado') : ''}
+      </div>
+    </div>
+
+    <div class="mp-doc-row">
+      <div class="mp-doc-row__info">
+        <div class="mp-doc-row__title">Anamnese</div>
+        ${an ? statusPill(an) : '<span class="mp-pill mp-pill-moderado">Anamnese ainda não preenchida (aba Anamnese)</span>'}
+      </div>
+      <div class="mp-doc-row__actions">
+        ${an ? btn('data-doc-send="anamnese"', '📨 Enviar para assinar') : btn('data-doc-goto="anamnese"', 'Abrir Anamnese', true)}
+        ${btn('data-doc-attach="anamnese"', '📎 Anexar assinado')}
       </div>
     </div>
 
@@ -628,6 +704,7 @@ function registrationBind(container, student) {
     if (rec) shareSignedPdf(student, rec);
   }));
   container.querySelectorAll('[data-doc-goto]').forEach((b) => b.addEventListener('click', () => { AppState.activeTab = b.dataset.docGoto; render(); }));
+  bindSendButtons(container, student);
 }
 
 // ---------- Anamnese: linha de assinatura do PAR-Q ----------
@@ -639,12 +716,29 @@ function parqSignRowHtml(student) {
       <div class="mp-doc-row__info">${statusPill(st)}</div>
       <div class="mp-doc-row__actions">
         <button type="button" class="mp-btn ${st.code === 'assinada' ? 'mp-btn-ghost' : 'mp-btn-gold'} mp-btn-sm" data-parq-sign style="${st.code === 'assinada' ? 'border-color:var(--verde-suave);color:var(--verde-principal);' : 'background:var(--verde-principal);color:#fff;'}">✍️ ${st.code === 'assinada' ? 'Assinar de novo' : 'Assinar PAR-Q'}</button>
+        <button type="button" class="mp-btn mp-btn-ghost mp-btn-sm" data-doc-send="parq" style="border-color:var(--verde-suave);color:var(--verde-principal);">📨 Enviar para assinar</button>
+        <button type="button" class="mp-btn mp-btn-ghost mp-btn-sm" data-doc-attach="parq" style="border-color:var(--verde-suave);color:var(--verde-principal);">📎 Anexar assinado</button>
         ${st.last ? `<button type="button" class="mp-btn mp-btn-ghost mp-btn-sm" data-parq-pdf style="border-color:var(--verde-suave);color:var(--verde-principal);">📄 PDF assinado</button>` : ''}
       </div>
     </div>`;
 }
 
+// Linha equivalente para a Anamnese (aba Anamnese): enviar para assinar / anexar assinada.
+function anamneseSendRowHtml(student) {
+  const st = anamneseSignStatus(student);
+  const btn = (attrs, label) => `<button type="button" class="mp-btn mp-btn-ghost mp-btn-sm" ${attrs} style="border-color:var(--verde-suave);color:var(--verde-principal);">${label}</button>`;
+  return `
+    <div class="mp-doc-row" style="margin:0 0 14px;">
+      <div class="mp-doc-row__info">${st ? statusPill(st) : '<span class="mp-pill mp-pill-moderado">Salve a anamnese para poder enviá-la para assinar</span>'}</div>
+      <div class="mp-doc-row__actions">
+        ${st ? btn('data-doc-send="anamnese"', '📨 Enviar para assinar') : ''}
+        ${btn('data-doc-attach="anamnese"', '📎 Anexar assinada')}
+      </div>
+    </div>`;
+}
+
 function parqSignBind(container, student) {
+  bindSendButtons(container, student);
   container.querySelector('[data-parq-sign]')?.addEventListener('click', () => openSignModal(student, 'parq'));
   container.querySelector('[data-parq-pdf]')?.addEventListener('click', () => {
     const last = signedDocsOf(student, 'parq')[0];
@@ -743,6 +837,9 @@ window.StudentDocs = {
   registrationBind,
   parqSignRowHtml,
   parqSignBind,
+  anamneseSendRowHtml,
+  shareDocForSignature,
+  anamneseDocText,
   settingsCardHtml,
   settingsBind,
   adminCardHtml,
@@ -751,4 +848,4 @@ window.StudentDocs = {
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['documents.js'] = 'v1.25.0';
+(window.MP_BUILD = window.MP_BUILD || {})['documents.js'] = 'v1.25.1';

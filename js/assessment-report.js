@@ -443,17 +443,32 @@ function arBindEvents(container) {
   container.querySelectorAll('[data-ar-view]').forEach((cb) => cb.addEventListener('change', () => { st.photoViews[cb.dataset.arView] = cb.checked; update(); }));
   let timer = null;
   container.querySelector('#ar-parecer')?.addEventListener('input', (e) => { st.parecer = e.target.value; clearTimeout(timer); timer = setTimeout(update, 200); });
+  // Guarda uma cópia do relatório na pasta do aluno (v1.25.1)
+  const keep = (via) => {
+    const m = arModel();
+    let periodLabel;
+    if (m.st.mode === 'evo') {
+      periodLabel = `Evolução: ${Utils.formatDateBR(m.evo.from)} a ${Utils.formatDateBR(m.evo.to)}`;
+    } else {
+      const ds = [...new Set([m.phys.cur?.date, m.func.cur?.date, m.pos.cur?.date].filter(Boolean))].sort();
+      periodLabel = ds.length ? `Avaliações de ${ds.map(Utils.formatDateBR).join(', ')}` : 'Avaliação';
+    }
+    ReportHistory.saveAndToast(student, { kind: 'avaliacao', title: 'Relatório de avaliação', via, periodLabel, html: arHtml(m), whats: arWhatsText(m) });
+  };
   container.querySelector('#ar-print')?.addEventListener('click', () => {
     container.querySelector('#mp-print-area').innerHTML = arHtml(arModel());
+    keep('PDF/impressão');
     window.print();
   });
   const text = () => arWhatsText(arModel());
   container.querySelector('#ar-share')?.addEventListener('click', async () => {
     const t = text();
+    keep('WhatsApp');
     if (navigator.share) { try { await navigator.share({ title: `Relatório de avaliação — ${student.name}`, text: t }); } catch (e) { /* cancelado */ } }
     else window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
   });
   container.querySelector('#ar-copy')?.addEventListener('click', async () => {
+    keep('texto copiado');
     try { await navigator.clipboard.writeText(text()); Utils.toast('Resumo copiado ✓', 'success'); }
     catch (e) { Utils.toast('Não foi possível copiar.', 'error'); }
   });
@@ -462,4 +477,4 @@ function arBindEvents(container) {
 window.AssessmentReportView = { renderHtml: arRenderHtml, bindEvents: arBindEvents, html: arHtml, model: arModel, whatsText: arWhatsText };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['assessment-report.js'] = 'v1.24.0';
+(window.MP_BUILD = window.MP_BUILD || {})['assessment-report.js'] = 'v1.25.1';

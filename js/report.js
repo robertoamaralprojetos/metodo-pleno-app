@@ -156,7 +156,7 @@ function repHtml(model, opts) {
       ? `<div>Nenhum treino registrado neste período.</div>`
       : `<div style="margin-bottom:10px;">${first} treinou <strong>${f.count} ${f.count === 1 ? 'vez' : 'vezes'}</strong> neste período, em <strong>${f.weeksWithTraining} de ${f.totalWeeks}</strong> semanas.</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-          ${repTile(f.count, 'treinos no período')}${repTile(repFmt(f.avgPerWeek), 'treinos por semana (média)')}${repTile(f.streak, 'semanas seguidas')}${f.prevCount > 0 ? repTile(cmp, `vs. período anterior (${f.prevCount})`) : ''}
+          ${repTile(f.count, 'treinos no período')}${repTile(repFmt(f.avgPerWeek), 'treinos por semana (média)')}${repTile(f.streak, f.streakBefore > 0 ? 'semanas seguidas (inclui semanas antes do período)' : 'semanas seguidas')}${f.prevCount > 0 ? repTile(cmp, `vs. período anterior (${f.prevCount})`) : ''}
         </div>
         <div style="font-size:12px;color:#666;margin-bottom:4px;">Treinos por ${f.monthly ? 'mês' : 'semana'}:</div>${repBarsSvg(f.buckets)}`));
   }
@@ -301,7 +301,7 @@ function repWhatsText(model, opts) {
   if (sec.freq) {
     const f = model.freq;
     L.push(`✅ ${f.count} ${f.count === 1 ? 'treino' : 'treinos'}${f.count ? ` (média de ${repFmt(f.avgPerWeek)} por semana)` : ''}`);
-    if (f.streak >= 2) L.push(`🔥 ${f.streak} semanas seguidas treinando`);
+    if (f.streak >= 2) L.push(`🔥 ${f.streak} semanas seguidas treinando${f.streakBefore > 0 ? ' (inclui semanas antes do período)' : ''}`);
   }
   if (sec.forca && model.strength.improved.length) {
     L.push(`💪 ${model.strength.improved.length} exercício(s) com mais carga ou repetições`);
@@ -323,7 +323,7 @@ function repWhatsText(model, opts) {
     L.push('📝 Observações do professor:');
     model.notes.slice(-5).forEach((n) => L.push(`   • ${Utils.formatDateBR(n.date).slice(0, 5)}: ${n.note.replace(/\s*\n\s*/g, ' ')}`));
   }
-  if (sec.conquistas) model.freq.crossedMilestones.forEach((m) => L.push(`🏅 Marca de ${m} treinos alcançada!`));
+  if (sec.conquistas) model.freq.crossedMilestones.forEach((m) => L.push(`🏅 Chegou a ${m} treinos acumulados (marco atingido neste período)!`));
   if (opts.message.trim()) { L.push(''); L.push(opts.message.trim()); }
   if (opts.focus.trim()) { L.push(''); L.push(`Foco do próximo período: ${opts.focus.trim()}`); }
   L.push('');
@@ -447,15 +447,27 @@ function repBindEvents(container) {
   container.querySelector('#rep-msg')?.addEventListener('input', (e) => { st.message = e.target.value; later(); });
   container.querySelector('#rep-focus')?.addEventListener('input', (e) => { st.focus = e.target.value; later(); });
 
+  // Guarda uma cópia do relatório na pasta do aluno (v1.25.1)
+  const keep = (via) => {
+    const model = repBuildModel();
+    ReportHistory.saveAndToast(student, {
+      kind: 'evolucao', title: 'Relatório de evolução', via,
+      periodLabel: `${Utils.formatDateBR(model.from)} a ${Utils.formatDateBR(model.to)}`,
+      html: repHtml(model, repOpts()), whats: repWhatsText(model, repOpts()),
+    });
+  };
+
   container.querySelector('#rep-print')?.addEventListener('click', () => {
     const area = container.querySelector('#mp-print-area');
     area.innerHTML = repHtml(repBuildModel(), repOpts());
+    keep('PDF/impressão');
     window.print();
   });
 
   const summary = () => repWhatsText(repBuildModel(), repOpts());
   container.querySelector('#rep-share')?.addEventListener('click', async () => {
     const text = summary();
+    keep('WhatsApp');
     if (navigator.share) {
       try { await navigator.share({ title: `Relatório de evolução — ${student.name}`, text }); } catch (e) { /* compartilhamento cancelado */ }
     } else {
@@ -464,6 +476,7 @@ function repBindEvents(container) {
   });
   container.querySelector('#rep-copy')?.addEventListener('click', async () => {
     const text = summary();
+    keep('texto copiado');
     try { await navigator.clipboard.writeText(text); Utils.toast('Resumo copiado ✓', 'success'); }
     catch (e) {
       const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
@@ -478,4 +491,4 @@ function repBindEvents(container) {
 window.ReportView = { renderHtml: repRenderHtml, bindEvents: repBindEvents, whatsText: repWhatsText, buildModel: repBuildModel, html: repHtml };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['report.js'] = 'v1.21.1';
+(window.MP_BUILD = window.MP_BUILD || {})['report.js'] = 'v1.25.1';

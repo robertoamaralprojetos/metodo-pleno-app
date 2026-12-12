@@ -136,17 +136,76 @@ function activityTypeLabel(student) {
   return ACTIVITY_TYPE_OPTIONS.find((a) => a.value === student.activityType)?.label || 'Não definido';
 }
 
+// v1.25.1: "Elástico" saiu da lista de unidades (elástico é material, não unidade — use o campo
+// "Material necessário") e entrou "Minutos". Registros antigos com unit 'elastico' continuam
+// sendo exibidos normalmente (ver formatUnitLabel e itemMaterials).
 const UNIT_OPTIONS = [
   { value: 'kg', label: 'Kg' },
   { value: 'placas', label: 'Placas' },
   { value: 'peso_corporal', label: 'Peso Corporal' },
   { value: 'segundos', label: 'Segundos' },
-  { value: 'elastico', label: 'Elástico' },
+  { value: 'minutos', label: 'Minutos' },
   { value: 'outros', label: 'Outros' },
 ];
+const LEGACY_UNIT_ELASTIC = { value: 'elastico', label: 'Elástico (antigo)' };
 
 function unitOptionLabel(value) {
-  return UNIT_OPTIONS.find((u) => u.value === value)?.label || value || '';
+  return UNIT_OPTIONS.find((u) => u.value === value)?.label || (value === 'elastico' ? 'Elástico' : value) || '';
+}
+
+// ---------- Material necessário (v1.25.1) ----------
+const MATERIAL_SUGGESTIONS = ['Elástico', 'Faixa elástica', 'Mini band', 'Bola suíça', 'Bola pequena', 'Bastão', 'Halteres', 'Caneleira', 'Colchonete', 'Step', 'Rolo (foam roller)', 'Corda', 'Cones', 'Bosu', 'Disco de equilíbrio', 'Anel de pilates', 'Toalha', 'Cadeira', 'Banco', 'Barra', 'TRX'];
+const _matKey = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+function splitMaterials(text) {
+  return String(text == null ? '' : text).split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean);
+}
+// Materiais de um item (campo novo + elástico de registros antigos que usavam a unidade).
+function itemMaterials(it) {
+  if (!it) return [];
+  const list = splitMaterials(it.material);
+  if (it.unit === 'elastico') {
+    const legacy = it.unitDetail ? `Elástico ${it.unitDetail}` : 'Elástico';
+    if (!list.some((m) => _matKey(m) === _matKey(legacy))) list.push(legacy);
+  }
+  return list;
+}
+// Lista única (sem repetir, ignorando maiúsculas e acentos) de tudo que a aula/ficha precisa.
+function lessonMaterials(items) {
+  const seen = new Map();
+  (items || []).forEach((it) => itemMaterials(it).forEach((m) => {
+    const k = _matKey(m);
+    if (!seen.has(k)) seen.set(k, m.charAt(0).toUpperCase() + m.slice(1));
+  }));
+  return Array.from(seen.values());
+}
+// Sugestões do campo: lista padrão + o que este aluno já usou (planos, fichas e elásticos antigos).
+function materialSuggestionList() {
+  const set = new Map();
+  const add = (m) => { const k = _matKey(m); if (k && !set.has(k)) set.set(k, m); };
+  MATERIAL_SUGGESTIONS.forEach(add);
+  const d = (window.AppState && AppState.data) || {};
+  (d.plans || []).forEach((p) => (p.items || []).forEach((it) => itemMaterials(it).forEach(add)));
+  (d.workoutTemplates || []).forEach((t) => (t.items || []).forEach((it) => itemMaterials(it).forEach(add)));
+  return Array.from(set.values()).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+function materialFieldHtml(idPrefix, item, legacyUnitItem) {
+  const esc = Utils.escapeHtml;
+  const value = itemMaterials(item || legacyUnitItem).join(', ');
+  return `
+    <div class="mp-field" style="margin-top:6px;">
+      <label>Material necessário (opcional)</label>
+      <input type="text" id="${idPrefix}-material" list="${idPrefix}-material-list" value="${esc(value)}" placeholder="Ex: elástico vermelho, bola pequena" autocomplete="off">
+      <datalist id="${idPrefix}-material-list">${materialSuggestionList().map((m) => `<option value="${esc(m)}">`).join('')}</datalist>
+      <div style="font-size:11.5px;color:var(--texto-suave);margin-top:4px;">Separe vários itens com vírgula. A lista de material da aula soma tudo o que foi informado nos exercícios.</div>
+    </div>`;
+}
+function readMaterialField(container, idPrefix) {
+  return splitMaterials(container.querySelector(`#${idPrefix}-material`)?.value || '').join(', ');
+}
+function materialBoxHtml(items, label) {
+  const list = lessonMaterials(items);
+  if (!list.length) return '';
+  return `<div class="mp-material-box" style="margin:12px 0 4px;padding:10px 14px;background:var(--verde-pallido);border-radius:10px;font-size:13.5px;">🧰 <strong>${Utils.escapeHtml(label || 'Material necessário para esta aula')}:</strong> ${list.map((m) => Utils.escapeHtml(m)).join(' · ')}</div>`;
 }
 
 // Formata a unidade completa para exibição (ex: "Elástico vermelho", texto livre de "Outros",
@@ -167,7 +226,7 @@ function unitFieldHtml(idPrefix, unit, detail, elasticColors) {
     <div class="mp-field">
       <label>Unidade</label>
       <select id="${idPrefix}-unidade">
-        ${UNIT_OPTIONS.map((u) => `<option value="${u.value}" ${unit === u.value ? 'selected' : ''}>${u.label}</option>`).join('')}
+        ${(unit === 'elastico' ? [...UNIT_OPTIONS, LEGACY_UNIT_ELASTIC] : UNIT_OPTIONS).map((u) => `<option value="${u.value}" ${unit === u.value ? 'selected' : ''}>${u.label}</option>`).join('')}
       </select>
     </div>
     <div class="mp-field autocomplete" id="${idPrefix}-elastic-wrap" style="${unit === 'elastico' ? '' : 'display:none;'}">
@@ -553,6 +612,12 @@ window.readMmSsInputs = readMmSsInputs;
 window.fmtMmSs = fmtMmSs;
 window.paceLabel = paceLabel;
 window.genericFieldHtml = genericFieldHtml;
+window.splitMaterials = splitMaterials;
+window.itemMaterials = itemMaterials;
+window.lessonMaterials = lessonMaterials;
+window.materialFieldHtml = materialFieldHtml;
+window.readMaterialField = readMaterialField;
+window.materialBoxHtml = materialBoxHtml;
 window.readGenericFieldValues = readGenericFieldValues;
 window.formatGenericSummary = formatGenericSummary;
 window.formatNonStrengthSummary = formatNonStrengthSummary;
@@ -563,4 +628,4 @@ window.bindAerobicFieldEvents = bindAerobicFieldEvents;
 window.readAerobicFieldValues = readAerobicFieldValues;
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['constants.js'] = 'v1.19.8';
+(window.MP_BUILD = window.MP_BUILD || {})['constants.js'] = 'v1.25.1';

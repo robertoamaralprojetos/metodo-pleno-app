@@ -1,6 +1,6 @@
 // Shell do app, cabeçalho, abas e orquestração de render — Método Pleno
 
-const APP_VERSION = 'v1.25.0';
+const APP_VERSION = 'v1.25.1';
 
 // Verificação de integridade: cada arquivo do app grava seu carimbo de versão em window.MP_BUILD.
 // Se algum arquivo estiver ausente, sem carimbo (versão antiga) ou abaixo da versão mínima daqui,
@@ -8,8 +8,8 @@ const APP_VERSION = 'v1.25.0';
 // Ao alterar um arquivo, suba o carimbo dele e a versão mínima correspondente nesta tabela.
 const MODULE_MIN = {
   'utils.js': 'v1.13.1',
-  'constants.js': 'v1.19.8',
-  'db.js': 'v1.25.0',
+  'constants.js': 'v1.25.1',
+  'db.js': 'v1.25.1',
   'evaluation-data.js': 'v1.19.3',
   'charts.js': 'v1.13.1',
   'cardio.js': 'v1.19.0',
@@ -22,31 +22,34 @@ const MODULE_MIN = {
   'postural.js': 'v1.23.0',
   'monitor-logic.js': 'v1.19.0',
   'monitor.js': 'v1.13.1',
-  'report-logic.js': 'v1.21.1',
-  'report.js': 'v1.21.1',
+  'report-logic.js': 'v1.25.1',
+  'report.js': 'v1.25.1',
   'pin-lock.js': 'v1.16.0',
-  'settings.js': 'v1.23.1',
-  'profile.js': 'v1.18.0',
+  'settings.js': 'v1.25.1',
+  'profile.js': 'v1.25.1',
   'license.js': 'v1.20.0',
   'birthday.js': 'v1.20.1',
-  'documents.js': 'v1.25.0',
+  'documents.js': 'v1.25.1',
   'student-files.js': 'v1.25.0',
-  'registration.js': 'v1.25.0',
+  'registration.js': 'v1.25.1',
   'payment-logic.js': 'v1.19.7',
   'payments.js': 'v1.19.7',
   'admin.js': 'v1.19.7',
-  'anamnesis.js': 'v1.17.0',
+  'anamnesis.js': 'v1.25.1',
   'progression.js': 'v1.19.0',
-  'planning.js': 'v1.19.8',
-  'execution.js': 'v1.20.0',
+  'planning.js': 'v1.25.1',
+  'execution.js': 'v1.25.1',
   'dashboard.js': 'v1.19.0',
   'evaluation.js': 'v1.19.3',
   'physical-evaluation.js': 'v1.23.0',
-  'assessment-report.js': 'v1.24.0',
+  'assessment-report.js': 'v1.25.1',
   'custom-tests.js': 'v1.22.0',
   'skinfold.js': 'v1.21.1',
-  'backup.js': 'v1.25.0',
-  'app.js': 'v1.25.0',
+  'backup.js': 'v1.25.1',
+  'report-history.js': 'v1.25.1',
+  'fiscal-logic.js': 'v1.25.1',
+  'fiscal.js': 'v1.25.1',
+  'app.js': 'v1.25.1',
 };
 
 function versionParts(v) {
@@ -74,12 +77,13 @@ function integrityBannerHtml() {
 
 const HELP_TOPICS = [
   { title: '📊 Administrativo', text: 'Visão de todos os alunos ao mesmo tempo: situação de pagamento (em dia/atrasado) e faturamento do mês.' },
-  { title: '⚙️ Configurações', text: 'Perfil do Profissional (nome, CREF, contatos, logo e cor do app — usados no cabeçalho e em todos os relatórios), o texto das Orientações e regras para o aluno, as regras de desmarcação/reposição/férias e defina um PIN de acesso opcional para proteger os dados do app.' },
-  { title: 'Cadastro do Aluno', text: 'Dados pessoais, contato de emergência, atividade, plano de aulas/cobrança e atestado médico do aluno selecionado. Em "Documentos do aluno": colher a assinatura das Orientações e do PAR-Q com o dedo na tela, enviar as orientações para leitura e compartilhar os PDFs assinados pelo WhatsApp. Em "Documentos assinados anexados": quando o aluno devolver o documento assinado fora do app (em papel e digitalizado, fotografado ou com assinatura digital do gov.br), toque em Anexar, escolha o tipo (Orientações, PAR-Q, Anamnese, Termo de uso de imagem ou Outros), o arquivo (PDF, JPG ou PNG), a data e como foi assinado. Depois é só tocar em Ver para abrir, imprimir, compartilhar ou baixar. PDFs são guardados sem alteração (a assinatura do gov.br continua válida); fotos são reduzidas. O app não valida a assinatura digital: use o verificador oficial do gov.br. Os anexos entram no Backup (JSON), que fica maior.' },
+  { title: '🧾 Radar Fiscal', text: 'Em Visão geral. Soma os pagamentos de todos os alunos (mais os recebimentos avulsos que você lançar, como notas de outros contratos) e mostra o acumulado do ano e dos últimos 12 meses contra o limite escolhido (nanoempreendedor, MEI, Simples ou teto de ME), com alertas aos 70%, 90% e 100% e uma projeção. Tem também Fator R, um comparador simplificado CPF × Simples e o relatório para o contador (PDF pela impressão e planilha CSV). Limites e alíquotas são editáveis. É estimativa para acompanhamento: não substitui o contador.' },
+  { title: '⚙️ Configurações', text: 'Perfil do Profissional (nome, CREF, CPF e CNPJ opcionais — só no Radar Fiscal e no relatório do contador —, contatos, logo e cor do app — usados no cabeçalho e em todos os relatórios), o texto das Orientações e regras para o aluno, as regras de desmarcação/reposição/férias e defina um PIN de acesso opcional para proteger os dados do app.' },
+  { title: 'Cadastro do Aluno', text: 'Dados pessoais, contato de emergência, atividade, plano de aulas/cobrança e atestado médico do aluno selecionado. Em "Documentos do aluno": colher a assinatura das Orientações e do PAR-Q com o dedo na tela, enviar as orientações para leitura e compartilhar os PDFs assinados pelo WhatsApp. Aluno online: toque em "Enviar para assinar" (PDF com as respostas dele e linha de assinatura em branco, para Orientações, PAR-Q e Anamnese), peça que assine à mão ou pelo gov.br e devolva a foto ou o arquivo, e depois use "Anexar assinado". Em "Relatórios gerados" ficam os relatórios de evolução e de avaliação já emitidos para o aluno. Em "Documentos assinados anexados": quando o aluno devolver o documento assinado fora do app (em papel e digitalizado, fotografado ou com assinatura digital do gov.br), toque em Anexar, escolha o tipo (Orientações, PAR-Q, Anamnese, Termo de uso de imagem ou Outros), o arquivo (PDF, JPG ou PNG), a data e como foi assinado. Depois é só tocar em Ver para abrir, imprimir, compartilhar ou baixar. PDFs são guardados sem alteração (a assinatura do gov.br continua válida); fotos são reduzidas. O app não valida a assinatura digital: use o verificador oficial do gov.br. Os anexos entram no Backup (JSON), que fica maior.' },
   { title: 'Controle de Pagamento', text: 'Registro de pagamentos, ciclo de cobrança (aulas dadas/contratadas) e desmarcações/reposições/férias. Ao registrar uma desmarcação com direito, informe (ou agende depois) a data da reposição: quando você registrar treino nesse dia, o app dá baixa sozinho. Treino em dia fora da agenda fixa do aluno faz o app perguntar se foi reposição. A reposição conta como aula dada no ciclo em que acontece. O Administrativo mostra as reposições de hoje e as que estão perto do prazo.' },
   { title: 'Anamnese', text: 'Triagem PAR-Q (7 perguntas, validade de 12 meses, com alerta no Administrativo), triagem de saúde do aluno (perguntas sim/não) e perfil de entrada no treino (sedentário, destreinado ou já ativo), atualizável a qualquer momento.' },
   { title: 'Periodização', text: 'Sequência de fases sugerida pelo Roteiro Fisiológico de Progressão (perfil de entrada, objetivo, faixa etária e gênero). Você aceita, ajusta a fase inicial ou recusa; o estágio de treino acompanha a fase.' },
-  { title: 'Planejar Aula', text: 'Monte a sequência da aula: força (séries, reps, carga, descanso), aeróbico (corrida e caminhada ao ar livre por tempo ou distância, intervalados, esteira, bicicleta, elíptico) com zona de FC alvo, Treinamento Funcional, Ginástica Localizada, Pilates ou outro tipo. O card ❤️ mostra a FC máxima (Tanaka ou medida) e as zonas de treino (Karvonen, com a FC de repouso do Cadastro).' },
+  { title: 'Planejar Aula', text: 'Monte a sequência da aula: força (séries, reps, carga, descanso; unidades kg, placas, peso corporal, segundos ou minutos), o campo "Material necessário" de cada exercício (ex.: elástico) — a aula então mostra a lista de todo o material necessário —, aeróbico (corrida e caminhada ao ar livre por tempo ou distância, intervalados, esteira, bicicleta, elíptico) com zona de FC alvo, Treinamento Funcional, Ginástica Localizada, Pilates ou outro tipo. O card ❤️ mostra a FC máxima (Tanaka ou medida) e as zonas de treino (Karvonen, com a FC de repouso do Cadastro).' },
   { title: 'Registro de Treino', text: 'Faça o check-in pré-aula (sono, dor e disposição), execute o plano do dia, ajuste valores reais, registre o esforço percebido (Borg CR-10) e, nos treinos aeróbicos e demais tipos, a frequência cardíaca (antes, média, ao final e 1 e 2 minutos depois, com cronômetro de recuperação) e exercícios avulsos (ficam pendentes até você clicar em Concluir). No fim do treino, o cartão "Observações do treino de hoje" guarda um comentário livre do dia (ex.: deload aplicado, adaptações), que pode ir no relatório se você marcar. O número ao lado do nome da aba é a quantidade de treinos (dias treinados).' },
   { title: 'Dashboard de Evolução', text: 'Gráficos de evolução de carga, esforço percebido (por treino e por exercício), condicionamento cardiovascular (recuperação da FC, FC antes do treino, ritmo, distância e tempo de aeróbico), aulas dadas, check-ins e consistência de treino.' },
   { title: 'Relatório de Avaliação', text: 'Documento único com o resultado das avaliações: física (composição corporal, dobras, circunferências, testes personalizados), funcional e postural, com comparação com a anterior. Em "Tipo de relatório" escolha "Evolução do período" para ver todas as avaliações (ex.: as 4 do ano) lado a lado, com tabelas, variação e gráficos. Fotos posturais só entram se você marcar, em cada relatório, e só quando o aluno autorizou. Gera PDF pela impressão do navegador e resumo para WhatsApp (sem fotos).' },
@@ -184,6 +188,7 @@ function render() {
     if (AppState.currentId) {
       if (AppState.activeTab === 'administrativo') { AdminView.bindEvents(contentEl); AdminView.afterRender(contentEl); }
       if (AppState.activeTab === 'configuracoes') { SettingsView.bindEvents(contentEl); }
+      if (AppState.activeTab === 'fiscal') { FiscalView.bindEvents(contentEl); }
       if (AppState.activeTab === 'cadastro') { RegistrationView.bindEvents(contentEl); }
       if (AppState.activeTab === 'pagamento') { PaymentsView.bindEvents(contentEl); }
       if (AppState.activeTab === 'anamnese') { AnamnesisView.bindEvents(contentEl); }
@@ -255,6 +260,7 @@ function renderHeader() {
           <optgroup label="Visão geral (todos os alunos)">
             <option value="configuracoes" ${AppState.activeTab === 'configuracoes' ? 'selected' : ''}>⚙️ Configurações</option>
             <option value="administrativo" ${AppState.activeTab === 'administrativo' ? 'selected' : ''}>📊 Administrativo</option>
+            <option value="fiscal" ${AppState.activeTab === 'fiscal' ? 'selected' : ''}>🧾 Radar Fiscal</option>
           </optgroup>
           <optgroup label="Aluno selecionado">
             <option value="cadastro" ${AppState.activeTab === 'cadastro' ? 'selected' : ''}>Cadastro do Aluno</option>
@@ -300,6 +306,7 @@ function renderTabContent() {
     </div>`;
   }
   if (AppState.activeTab === 'administrativo') return AdminView.renderHtml();
+  if (AppState.activeTab === 'fiscal') return FiscalView.renderHtml();
   if (AppState.activeTab === 'configuracoes') return SettingsView.renderHtml();
   if (AppState.activeTab === 'cadastro') return RegistrationView.renderHtml();
   if (AppState.activeTab === 'pagamento') return PaymentsView.renderHtml();
@@ -455,4 +462,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.25.0';
+(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.25.1';

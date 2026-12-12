@@ -15,7 +15,15 @@ function planItemDetailCells(it) {
 
 function planItemNameCell(it) {
   const tag = trainingTypeShort(it.type, it.trainingTypeCustom);
-  return `${Utils.escapeHtml(it.exerciseName)}${tag ? ` <span class="mp-pill mp-pill-moderado" style="margin-left:4px;">${Utils.escapeHtml(tag)}</span>` : ''}`;
+  const mats = itemMaterials(it);
+  return `${Utils.escapeHtml(it.exerciseName)}${tag ? ` <span class="mp-pill mp-pill-moderado" style="margin-left:4px;">${Utils.escapeHtml(tag)}</span>` : ''}${mats.length ? `<div style="font-size:11.5px;color:var(--texto-suave);margin-top:2px;">🧰 ${Utils.escapeHtml(mats.join(', '))}</div>` : ''}`;
+}
+
+// Registros antigos que usavam "Elástico" como unidade: ao editar, a unidade fica vazia e o
+// elástico passa para o campo "Material necessário".
+function planCleanLegacyUnit(item) {
+  if (!item || item.unit !== 'elastico') return item;
+  return { ...item, unit: '', unitDetail: '' };
 }
 
 // Bloco de formulário reutilizável (Planejar Aula do dia + Fichas de treino): toggle
@@ -27,9 +35,9 @@ function exerciseItemFormHtml(idPrefix, editingItem, elasticColors, datalistId) 
   const lastType = (AppState.lastItemType || {})[idPrefix];
   const wanted = editingItem ? editingItem.type : lastType;
   const type = wanted && TRAINING_TYPE_OPTIONS.some((o) => o.value === wanted) ? wanted : 'forca';
-  const forcaItem = type === 'forca' ? editingItem : null;
+  const forcaItem = type === 'forca' ? planCleanLegacyUnit(editingItem) : null;
   const aerobicoItem = type === 'aerobico' ? editingItem : null;
-  const genericItem = isGenericType(type) ? editingItem : null;
+  const genericItem = isGenericType(type) ? planCleanLegacyUnit(editingItem) : null;
   return `
     <div class="mp-field" style="max-width:260px;">
       <label>Tipo de treino</label>
@@ -67,6 +75,7 @@ function exerciseItemFormHtml(idPrefix, editingItem, elasticColors, datalistId) 
         ${genericFieldHtml(idPrefix, type, genericItem, { elasticColors })}
       </div>
     </div>
+    ${materialFieldHtml(idPrefix, null, editingItem)}
   `;
 }
 
@@ -93,6 +102,13 @@ function bindExerciseItemFormEvents(container, idPrefix) {
 // Lê o formulário (força ou aeróbico, conforme o toggle) e devolve o item pronto para salvar,
 // ou { error } se faltar algo obrigatório.
 function readExerciseItemForm(container, idPrefix) {
+  const result = readExerciseItemFormBase(container, idPrefix);
+  if (result.error) return result;
+  result.material = readMaterialField(container, idPrefix);
+  return result;
+}
+
+function readExerciseItemFormBase(container, idPrefix) {
   const type = container.querySelector(`#${idPrefix}-tipo`).value;
   if (type === 'aerobico') {
     const aerobic = readAerobicFieldValues(container, idPrefix);
@@ -172,7 +188,7 @@ function planRenderHtml() {
 
   const printRows = itens.map((it, i) => `
     <tr>
-      <td>${i + 1}. ${Utils.escapeHtml(it.exerciseName)}</td>
+      <td>${i + 1}. ${Utils.escapeHtml(it.exerciseName)}${itemMaterials(it).length ? `<div style="font-size:11px;color:#666;">Material: ${Utils.escapeHtml(itemMaterials(it).join(', '))}</div>` : ''}</td>
       <td>${!isStrengthType(it.type) ? Utils.escapeHtml(formatNonStrengthSummary(it)) : `${it.series}×${it.reps} · ${it.load} ${Utils.escapeHtml(formatUnitLabel(it.unit, it.unitDetail))} · desc: ${restLabel(it.restSeconds)}`}</td>
       <td class="mp-print-blank"></td>
       <td class="mp-print-blank"></td>
@@ -264,6 +280,7 @@ function planRenderHtml() {
       ${itens.length ? `<button class="mp-btn mp-btn-outline" style="color:var(--verde-principal);border-color:var(--verde-suave);" id="mp-plan-print" type="button">🖨 Imprimir plano (backup sem internet)</button>` : ''}
     </div>
     <div class="mp-sub" style="margin-top:10px;">${itens.length ? 'Leve este plano impresso para lugares sem internet — anote os valores reais à mão e transcreva no painel depois.' : 'Nenhum exercício adicionado ainda para esta data.'}</div>
+    ${materialBoxHtml(itens, 'Material necessário para esta aula')}
     ${itens.length ? `
     <div class="mp-table-scroll">
     <table class="mp-table">
@@ -299,7 +316,8 @@ function planRenderHtml() {
       <thead><tr><th>#</th><th>Exercício</th><th>Séries×Rep</th><th>Carga</th><th>Descanso</th><th></th></tr></thead>
       <tbody>${fichaItemRows}</tbody>
     </table>
-    </div>` : `<div class="mp-sub" style="margin:14px 0 0;">Nenhum exercício na Ficha ${fichaLetter} ainda.</div>`}
+    </div>
+    ${materialBoxHtml(templateItems, `Material da Ficha ${fichaLetter}`)}` : `<div class="mp-sub" style="margin:14px 0 0;">Nenhum exercício na Ficha ${fichaLetter} ainda.</div>`}
 
     ${ProgressionView.reviewDateFieldHtml(fichaTemplate, fichaLetter)}
   </div>
@@ -314,6 +332,7 @@ function planRenderHtml() {
 
   <div id="mp-print-area" class="mp-print-only">
     ${Profile.docHeaderHtml('Plano de Aula', `Aluno: ${Utils.escapeHtml(currentStudent()?.name || '')} &nbsp;·&nbsp; Data: ${fmtDate(planDate)}${plan?.ficha ? ` &nbsp;·&nbsp; Ficha ${plan.ficha}` : ''}`)}
+    ${lessonMaterials(itens).length ? `<div style="margin:0 0 10px;font-size:13px;"><strong>Material necessário:</strong> ${lessonMaterials(itens).map((m) => Utils.escapeHtml(m)).join(' · ')}</div>` : ''}
     <table class="mp-print-table">
       <thead><tr><th>Exercício</th><th>Alvo (séries×rep · carga)</th><th>Séries real</th><th>Reps real</th><th>Carga real</th><th>Borg</th></tr></thead>
       <tbody>${printRows}</tbody>
@@ -499,4 +518,4 @@ function planBindEvents(container) {
 window.PlanningView = { renderHtml: planRenderHtml, bindEvents: planBindEvents };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['planning.js'] = 'v1.19.8';
+(window.MP_BUILD = window.MP_BUILD || {})['planning.js'] = 'v1.25.1';

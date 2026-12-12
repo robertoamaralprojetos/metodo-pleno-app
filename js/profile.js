@@ -79,6 +79,48 @@ function profCrefLabel() { const c = ((window.License && License.lockedCref()) |
 function profLogoSrc() { return prof().profLogo || DEFAULT_LOGO_SRC; }
 function profHasCustomLogo() { return !!prof().profLogo; }
 
+// ---------- CPF / CNPJ do profissional (opcionais; ficam só neste aparelho) ----------
+const onlyDigits = (v) => String(v == null ? '' : v).replace(/\D/g, '');
+function isValidCpf(v) {
+  const d = onlyDigits(v);
+  if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  const calc = (len) => {
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(d[i]) * (len + 1 - i);
+    const r = (sum * 10) % 11;
+    return r === 10 ? 0 : r;
+  };
+  return calc(9) === Number(d[9]) && calc(10) === Number(d[10]);
+}
+function isValidCnpj(v) {
+  const d = onlyDigits(v);
+  if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
+  const calc = (len) => {
+    const w = len === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+    let sum = 0;
+    for (let i = 0; i < len; i++) sum += Number(d[i]) * w[i];
+    const r = sum % 11;
+    return r < 2 ? 0 : 11 - r;
+  };
+  return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
+}
+function formatCpf(v) {
+  const d = onlyDigits(v).slice(0, 11);
+  return d.replace(/^(\d{3})(\d)/, '$1.$2').replace(/^(\d{3})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1-$2');
+}
+function formatCnpj(v) {
+  const d = onlyDigits(v).slice(0, 14);
+  return d.replace(/^(\d{2})(\d)/, '$1.$2').replace(/^(\d{2})\.(\d{3})(\d)/, '$1.$2.$3').replace(/\.(\d{3})(\d)/, '.$1/$2').replace(/(\d{4})(\d)/, '$1-$2');
+}
+function profCpf() { const d = onlyDigits(prof().profCpf); return d.length === 11 ? formatCpf(d) : ''; }
+function profCnpj() { const d = onlyDigits(prof().profCnpj); return d.length === 14 ? formatCnpj(d) : ''; }
+// Devolve a mensagem de erro (ou '') para os CPF/CNPJ preenchidos no formulário.
+function validateFiscalIds(patch) {
+  if (patch.profCpf && !isValidCpf(patch.profCpf)) return 'O CPF informado não é válido. Confira os números ou deixe o campo em branco.';
+  if (patch.profCnpj && !isValidCnpj(patch.profCnpj)) return 'O CNPJ informado não é válido. Confira os números ou deixe o campo em branco.';
+  return '';
+}
+
 // "Prof. Fulano · CREF 000000-G/RJ"
 function profSignatureLine() {
   return [profName(), profCrefLabel()].filter(Boolean).join(' · ');
@@ -167,6 +209,12 @@ function profileFieldsHtml(prefix, s, parts = { data: true, visual: true }) {
       <div class="mp-field"><label>E-mail</label><input type="email" id="${prefix}-prof-email" value="${esc(s.profEmail || '')}" placeholder="voce@email.com"></div>
       <div class="mp-field"><label>Instagram</label><input type="text" id="${prefix}-prof-insta" value="${esc(s.profInstagram || '')}" placeholder="@seuperfil"></div>
     </div>`;
+  const fiscalHtml = `
+    <div class="mp-form-row mp-row2">
+      <div class="mp-field"><label>CPF (opcional)</label><input type="text" inputmode="numeric" id="${prefix}-prof-cpf" value="${esc(formatCpf(s.profCpf))}" placeholder="000.000.000-00" maxlength="14" autocomplete="off"></div>
+      <div class="mp-field"><label>CNPJ (opcional; MEI, empresa ou CNPJ técnico)</label><input type="text" inputmode="numeric" id="${prefix}-prof-cnpj" value="${esc(formatCnpj(s.profCnpj))}" placeholder="00.000.000/0000-00" maxlength="18" autocomplete="off"></div>
+    </div>
+    <div style="font-size:11.5px;color:var(--texto-suave);margin:-4px 0 12px;">O CPF e o CNPJ ficam só neste aparelho e no seu backup. Aparecem apenas no Radar Fiscal e no relatório para o contador, nunca nos documentos entregues aos alunos.</div>`;
   const visualHtml = `
     <div class="mp-field">
       <label>Logo (aparece no topo do app, na tela de PIN e nos relatórios)</label>
@@ -191,7 +239,7 @@ function profileFieldsHtml(prefix, s, parts = { data: true, visual: true }) {
       <div style="font-size:11.5px;color:var(--texto-suave);margin-top:6px;">Prefira cores escuras — elas também são usadas em textos e botões. Cores claras são escurecidas automaticamente.</div>
     </div>`;
   return `<div id="${prefix}-profile" data-logo="${s.profLogo ? 'keep' : 'none'}" data-color="${color}">
-    ${parts.data ? dataHtml : ''}${parts.visual ? visualHtml : ''}</div>`;
+    ${parts.data ? dataHtml : ''}${parts.fiscal ? fiscalHtml : ''}${parts.visual ? visualHtml : ''}</div>`;
 }
 
 // Guarda a logo nova em memória (fora do DOM, pois pode ser grande) até salvar.
@@ -227,6 +275,9 @@ function bindProfileFields(container, prefix) {
     removeBtn.style.display = 'none';
   });
 
+  container.querySelector(`#${prefix}-prof-cpf`)?.addEventListener('input', (e) => { e.target.value = formatCpf(e.target.value); });
+  container.querySelector(`#${prefix}-prof-cnpj`)?.addEventListener('input', (e) => { e.target.value = formatCnpj(e.target.value); });
+
   function setColor(c) {
     wrap.dataset.color = c.toUpperCase();
     container.querySelectorAll(`.${prefix}-swatch`).forEach((b) => {
@@ -255,6 +306,12 @@ function readProfileFields(container, prefix) {
     patch.profEmail = val('prof-email').value.trim();
     patch.profInstagram = val('prof-insta').value.trim();
   }
+  if (val('prof-cpf')) {
+    const cpf = onlyDigits(val('prof-cpf').value);
+    const cnpj = onlyDigits(val('prof-cnpj').value);
+    patch.profCpf = cpf ? formatCpf(cpf) : '';
+    patch.profCnpj = cnpj ? formatCnpj(cnpj) : '';
+  }
   const wrap = container.querySelector(`#${prefix}-profile`);
   if (wrap && val('logo-preview')) {
     if (wrap.dataset.logo === 'new' && pendingLogo[prefix]) patch.profLogo = pendingLogo[prefix];
@@ -269,7 +326,7 @@ function settingsCardHtml(s) {
   <div class="mp-card">
     <h3>👤 Perfil do Profissional</h3>
     <div class="mp-sub" style="margin-top:10px;">Seus dados aparecem no cabeçalho do app e em todos os relatórios e documentos entregues ao aluno.</div>
-    ${profileFieldsHtml('cfg', s)}
+    ${profileFieldsHtml('cfg', s, { data: true, fiscal: true, visual: true })}
     <div class="mp-form-actions" style="margin-top:16px;">
       <button type="button" id="cfg-profile-save" class="mp-btn mp-btn-gold" style="background:var(--verde-principal);color:#fff;">Salvar perfil</button>
     </div>
@@ -412,6 +469,13 @@ window.Profile = {
   settingsCardHtml,
   bindProfileFields,
   readProfileFields,
+  cpf: profCpf,
+  cnpj: profCnpj,
+  validateFiscalIds,
+  isValidCpf,
+  isValidCnpj,
+  formatCpf,
+  formatCnpj,
 };
 window.Onboarding = {
   shouldShow: onboardingShouldShow,
@@ -420,4 +484,4 @@ window.Onboarding = {
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['profile.js'] = 'v1.18.0';
+(window.MP_BUILD = window.MP_BUILD || {})['profile.js'] = 'v1.25.1';

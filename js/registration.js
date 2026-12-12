@@ -122,6 +122,7 @@ function regRenderHtml() {
 
   ${StudentDocs.registrationCardHtml(student)}
   ${StudentFiles.cardHtml(student)}
+  ${ReportHistory.cardHtml()}
   `;
 }
 
@@ -213,6 +214,7 @@ function regBindEvents(container) {
 
   StudentDocs.registrationBind(container, student);
   StudentFiles.bind(container, student);
+  ReportHistory.bind(container, student);
 
   container.querySelector('#r-delete').addEventListener('click', async () => {
     const ok = await Utils.confirmDialog(`Remover "${student.name}" da lista de alunos? O histórico não é apagado.`);
@@ -228,4 +230,4 @@ function regBindEvents(container) {
 window.RegistrationView = { renderHtml: regRenderHtml, bindEvents: regBindEvents };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['registration.js'] = 'v1.25.0';
+(window.MP_BUILD = window.MP_BUILD || {})['registration.js'] = 'v1.25.1';

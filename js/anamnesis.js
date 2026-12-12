@@ -117,7 +117,7 @@ function anamRenderHtml() {
   return `
   <div class="mp-card">
     <h3>Triagem de prontidão (PAR-Q)</h3>
-    <div class="mp-sub" style="margin-top:10px;">Baseada no PAR-Q, concebido para pessoas de 15 a 69 anos. Aplique antes do início dos treinos, salve e colha a assinatura do aluno aqui mesmo (ou em papel). Dado sensível: fica salvo apenas neste dispositivo.</div>
+    <div class="mp-sub" style="margin-top:10px;">Baseada no PAR-Q, concebido para pessoas de 15 a 69 anos. Aplique antes do início dos treinos, salve e colha a assinatura do aluno aqui mesmo, em papel ou, se for aluno online, envie o PDF para assinar (📨) e anexe de volta (📎). Dado sensível: fica salvo apenas neste dispositivo.</div>
     ${StudentDocs.parqSignRowHtml(student)}
     <div style="margin:0 0 12px;"><span class="mp-pill mp-pill-${status.level}">${Utils.escapeHtml(status.text)}</span></div>
     ${parq?.result ? `<div class="mp-sub" style="margin-top:0;">Último resultado: <strong>${Utils.escapeHtml(parqResultLabel(parq.result))}</strong> (${Utils.formatDateBR(parq.date)})</div>` : ''}
@@ -146,6 +146,7 @@ function anamRenderHtml() {
     <h3>Anamnese</h3>
     <div class="mp-sub" style="margin-top:10px;">Triagem de saúde do aluno. Dado sensível: fica salvo apenas neste dispositivo, nunca é enviado a servidores externos.</div>
     ${anamnesis?.filledAt ? `<div class="mp-sub" style="margin-top:0;">Última atualização: ${Utils.formatDateBR(anamnesis.filledAt)}</div>` : ''}
+    ${StudentDocs.anamneseSendRowHtml(student)}
 
     ${questionsHtml}
 
@@ -277,4 +278,4 @@ window.AnamnesisView = { renderHtml: anamRenderHtml, bindEvents: anamBindEvents 
 window.ParqTriage = { status: parqStatus, resultLabel: parqResultLabel };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['anamnesis.js'] = 'v1.17.0';
+(window.MP_BUILD = window.MP_BUILD || {})['anamnesis.js'] = 'v1.25.1';
