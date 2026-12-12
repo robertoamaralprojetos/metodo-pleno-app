@@ -17,6 +17,18 @@ const LICENSE_WARN_DAYS = 30;
 // Contato exibido na tela de licença (para comprar/renovar).
 const LICENSE_SELLER = { name: 'Professor Roberto Amaral', whatsapp: '(22) 98169-0277' };
 
+// Vínculo opcional da chave ao CPF do titular (v1.25.2). A chave traz só uma impressão digital
+// irreversível do CPF (campo "cp"); o CPF nunca vai escrito nela. Chaves antigas (sem "cp")
+// continuam valendo sem pedir CPF. A função abaixo é IGUAL à do Gerador de Licenças.
+const LICENSE_CPF_SALT = 'MetodoPleno|cpf|v1';
+async function licCpfFingerprint(cpf) {
+  const digits = String(cpf || '').replace(/\D/g, '');
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(digits), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(LICENSE_CPF_SALT), iterations: 120000 }, base, 128);
+  let bin = ''; new Uint8Array(bits).forEach((b) => { bin += String.fromCharCode(b); });
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 16);
+}
+
 const License = {
   ready: false,
   info: null,     // { name, cref, expires, issued, id } quando a chave é válida
@@ -44,7 +56,7 @@ async function licVerifyKey(key) {
     if (!ok) return null;
     const p = JSON.parse(new TextDecoder().decode(payloadBytes));
     if (!p || p.v !== 1 || !p.n || !p.e) return null;
-    return { name: p.n, cref: p.c || '', expires: p.e, issued: p.i || null, id: p.id || '' };
+    return { name: p.n, cref: p.c || '', expires: p.e, issued: p.i || null, id: p.id || '', cpfHash: p.cp || '' };
   } catch (e) {
     return null;
   }
@@ -127,6 +139,7 @@ async function licEvaluate(skipRemote) {
   if (!s.licenseKey) { License.status = 'none'; License.daysLeft = null; }
   else if (!info) { License.status = 'invalid'; License.daysLeft = null; }
   else if (licIsBlocked(info)) { License.status = 'blocked'; License.daysLeft = null; }
+  else if (info.cpfHash && !(await licCpfConfirmed(info))) { License.status = 'cpf'; License.daysLeft = null; }
   else {
     const today = licToday();
     const days = Utils.daysUntil(info.expires) + (today === Utils.todayISO() ? 0 : -((new Date(today) - new Date(Utils.todayISO())) / 86400000));
@@ -144,15 +157,35 @@ async function licEvaluate(skipRemote) {
   if (!skipRemote && License.info) licRefreshBlocklist(false);
 }
 
+// Chave vinculada ao CPF: confirmada se já foi conferida neste aparelho ou se o CPF do perfil bate.
+async function licCpfConfirmed(info) {
+  const s = AppState.settings || {};
+  if (s.licenseCpfOk && s.licenseCpfOk === info.cpfHash) return true;
+  if (s.profCpf && (await licCpfFingerprint(s.profCpf)) === info.cpfHash) {
+    try { await saveSettingsPatch({ licenseCpfOk: info.cpfHash }); } catch (e) { /* segue */ }
+    return true;
+  }
+  return false;
+}
+
 function licAllowsUse() { return ['valid', 'warning', 'grace'].includes(License.status); }
 function licLockedName() { return licAllowsUse() || ['expired', 'blocked'].includes(License.status) ? (License.info?.name || '') : ''; }
 function licLockedCref() { return licAllowsUse() || ['expired', 'blocked'].includes(License.status) ? (License.info?.cref || '') : ''; }
 
-async function licActivate(key) {
+async function licActivate(key, cpf) {
   const info = await licVerifyKey(key);
   if (!info) return { ok: false, msg: 'Chave inválida. Confira se copiou a chave completa, começando por MP1-.' };
   const patch = { licenseKey: String(key).replace(/\s+/g, ''), headerProfessionalName: info.name };
   if (info.cref) patch.profCref = info.cref;
+  if (info.cpfHash) {
+    const typed = String(cpf || '').replace(/\D/g, '');
+    const stored = String((AppState.settings || {}).profCpf || '').replace(/\D/g, '');
+    const candidate = typed || stored;
+    if (!candidate) return { ok: false, msg: 'Esta chave é vinculada ao CPF do titular. Informe o CPF no campo indicado e ative de novo.' };
+    if ((await licCpfFingerprint(candidate)) !== info.cpfHash) return { ok: false, msg: 'O CPF informado não confere com o da licença. Use o CPF do titular (o mesmo da compra) ou fale com o fornecedor.' };
+    patch.licenseCpfOk = info.cpfHash;
+    if (typed.length === 11) patch.profCpf = (window.Profile && Profile.formatCpf) ? Profile.formatCpf(typed) : typed;
+  }
   await saveSettingsPatch(patch);
   licBackupWrite(patch.licenseKey);
   await licEvaluate();
@@ -176,8 +209,10 @@ function licSellerHtml() {
 function licScreenHtml() {
   const esc = Utils.escapeHtml;
   const st = License.status;
-  const title = st === 'expired' ? 'Licença vencida' : st === 'blocked' ? 'Licença suspensa' : st === 'invalid' ? 'Chave de licença inválida' : 'Ativar o Método Pleno';
-  const msg = st === 'blocked'
+  const title = st === 'cpf' ? 'Confirmar o CPF do titular' : st === 'expired' ? 'Licença vencida' : st === 'blocked' ? 'Licença suspensa' : st === 'invalid' ? 'Chave de licença inválida' : 'Ativar o Método Pleno';
+  const msg = st === 'cpf'
+    ? `A licença de <strong>${esc(License.info.name)}</strong> é vinculada ao CPF do titular. Informe o CPF (o mesmo da compra) para liberar o app. Seus dados continuam salvos neste aparelho.`
+    : st === 'blocked'
     ? `A licença de <strong>${esc(License.info.name)}</strong> está suspensa (código ${esc(License.info.id)}). Seus dados continuam salvos neste aparelho — regularize a assinatura para voltar a usar o app, ou insira uma nova chave.`
     : st === 'expired'
     ? `A licença de <strong>${esc(License.info.name)}</strong> venceu em ${Utils.formatDateBR(License.info.expires)}. Seus dados continuam salvos neste aparelho — insira a chave renovada para voltar a usar o app.`
@@ -193,6 +228,9 @@ function licScreenHtml() {
       <div class="mp-field"><label>Chave de licença</label>
         <textarea id="lic-key" rows="4" placeholder="MP1-..." style="font-family:monospace;font-size:12.5px;word-break:break-all;"></textarea>
       </div>
+      <div class="mp-field"><label>CPF do titular (só se a sua chave for vinculada ao CPF)</label>
+        <input type="text" id="lic-cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off">
+      </div>
       <div id="lic-error" class="mp-pin-error" style="text-align:left;"></div>
       <div class="mp-onb-actions">
         ${AppState.students.length ? '<button type="button" class="mp-btn mp-btn-ghost" id="lic-backup">💾 Exportar backup dos dados</button>' : '<span></span>'}
@@ -206,7 +244,7 @@ function licScreenHtml() {
 function licScreenBind(root) {
   root.querySelector('#lic-backup')?.addEventListener('click', () => BackupModule.exportBackup());
   root.querySelector('#lic-activate')?.addEventListener('click', async () => {
-    const res = await licActivate(root.querySelector('#lic-key').value);
+    const res = await licActivate(root.querySelector('#lic-key').value, root.querySelector('#lic-cpf')?.value);
     if (!res.ok) { root.querySelector('#lic-error').textContent = res.msg; return; }
     Utils.toast(`Licença ativada ✓ — ${res.info.name}`, 'success');
     render();
@@ -252,6 +290,9 @@ function licSettingsCardHtml() {
     <div class="mp-field"><label>Inserir nova chave (renovação)</label>
       <textarea id="cfg-lic-key" rows="3" placeholder="MP1-..." style="font-family:monospace;font-size:12.5px;word-break:break-all;"></textarea>
     </div>
+    <div class="mp-field"><label>CPF do titular (só se a chave for vinculada ao CPF)</label>
+      <input type="text" id="cfg-lic-cpf" inputmode="numeric" placeholder="000.000.000-00" autocomplete="off">
+    </div>
     <div class="mp-form-actions"><button type="button" id="cfg-lic-save" class="mp-btn mp-btn-gold" style="background:var(--verde-principal);color:#fff;">Ativar chave</button></div>
     <div class="mp-sub" style="margin:12px 0 0;">${licSellerHtml()}</div>
   </div>`;
@@ -272,7 +313,7 @@ function licSettingsBind(container) {
   container.querySelector('#cfg-lic-save')?.addEventListener('click', async () => {
     const key = container.querySelector('#cfg-lic-key').value;
     if (!key.trim()) { Utils.toast('Cole a chave de licença.', 'error'); return; }
-    const res = await licActivate(key);
+    const res = await licActivate(key, container.querySelector('#cfg-lic-cpf')?.value);
     if (!res.ok) { Utils.toast(res.msg, 'error'); return; }
     Utils.toast(`Licença ativada ✓ — ${licValidityText(res.info)}`, 'success');
     render();
@@ -281,6 +322,7 @@ function licSettingsBind(container) {
 
 Object.assign(License, {
   evaluate: licEvaluate,
+  cpfFingerprint: licCpfFingerprint,
   verifyKey: licVerifyKey,
   allowsUse: licAllowsUse,
   lockedName: licLockedName,
@@ -294,4 +336,4 @@ Object.assign(License, {
 window.License = License;
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['license.js'] = 'v1.20.0';
+(window.MP_BUILD = window.MP_BUILD || {})['license.js'] = 'v1.25.2';

@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS = {
   // Licença (v1.18.0)
   licenseKey: '',
   licenseLastSeen: '',
+  licenseCpfOk: '',
   noticeHours: 1,
   maxMakeupsPerMonth: 2,
   allowTransfer: true,
