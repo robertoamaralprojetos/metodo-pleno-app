@@ -659,6 +659,7 @@ function registrationCardHtml(student) {
         ${ori.last ? btn(`data-doc-pdf="${ori.last.id}"`, '📄 PDF assinado') : ''}
       </div>
     </div>
+    ${window.StudentFiles ? StudentFiles.listHtml(student, 'orientacoes') : ''}
 
     <div class="mp-doc-row">
       <div class="mp-doc-row__info">
@@ -672,6 +673,7 @@ function registrationCardHtml(student) {
         ${pq.last ? btn(`data-doc-pdf="${pq.last.id}"`, '📄 PDF assinado') : ''}
       </div>
     </div>
+    ${window.StudentFiles ? StudentFiles.listHtml(student, 'parq') : ''}
 
     <div class="mp-doc-row">
       <div class="mp-doc-row__info">
@@ -683,6 +685,7 @@ function registrationCardHtml(student) {
         ${btn('data-doc-attach="anamnese"', '📎 Anexar assinado')}
       </div>
     </div>
+    ${window.StudentFiles ? StudentFiles.listHtml(student, 'anamnese') : ''}
 
     ${history.length ? `
     <details class="mp-doc-history">
@@ -848,4 +851,4 @@ window.StudentDocs = {
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['documents.js'] = 'v1.25.1';
+(window.MP_BUILD = window.MP_BUILD || {})['documents.js'] = 'v1.25.3';

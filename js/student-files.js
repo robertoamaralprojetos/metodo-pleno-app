@@ -16,6 +16,10 @@ const ATT_TYPES = [
   { key: 'imagem', label: 'Termo de uso de imagem' },
   { key: 'outros', label: 'Outros documentos' },
 ];
+// Tipos que aparecem na janela "Anexar" (v1.25.3): o termo de uso de imagem deixou de ser um tipo,
+// porque já está nas Orientações (concordo / não concordo). Anexos antigos desse tipo continuam
+// guardados e aparecem em "Outros documentos".
+const ATT_ADD_TYPES = ['orientacoes', 'parq', 'anamnese', 'outros'];
 const ATT_METHODS = {
   govbr: 'Assinatura digital (gov.br)',
   papel: 'Assinado em papel e digitalizado',
@@ -222,7 +226,7 @@ function attOpenAddDialog(student, presetType, onDone) {
       <div class="modal" style="max-width:480px;width:94%;text-align:left;">
         <h3 style="margin:0 0 10px;font-size:17px;">📎 Anexar documento assinado</h3>
         <div class="mp-field" style="margin-bottom:12px;"><label>Tipo de documento</label>
-          <select id="att-type">${ATT_TYPES.map((t) => `<option value="${t.key}" ${t.key === presetType ? 'selected' : ''}>${attEsc(t.label)}</option>`).join('')}</select></div>
+          <select id="att-type">${ATT_TYPES.filter((t) => ATT_ADD_TYPES.includes(t.key)).map((t) => `<option value="${t.key}" ${t.key === presetType ? 'selected' : ''}>${attEsc(t.label)}</option>`).join('')}</select></div>
         <div class="mp-field" style="margin-bottom:12px;"><label>Arquivo (PDF, JPG ou PNG)</label><input type="file" id="att-file" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf"></div>
         <div class="mp-form-row mp-row2">
           <div class="mp-field" style="margin-bottom:12px;"><label>Data da assinatura</label><input type="date" id="att-date" value="${Utils.todayISO()}" max="${Utils.todayISO()}"></div>
@@ -262,34 +266,42 @@ function attOpenAddDialog(student, presetType, onDone) {
 }
 
 // ---------- Cartão no Cadastro do Aluno ----------
-function attCardHtml(student) {
-  const total = attTotalBytes(student);
-  const rows = ATT_TYPES.map((t) => {
-    const files = attFilesOf(student, t.key);
-    const pill = files.length
-      ? `<span class="mp-pill mp-pill-leve">${files.length === 1 ? 'Anexado' : files.length + ' anexos'} · ${Utils.formatDateBR(files[0].signedAt)}</span>`
-      : '<span class="mp-pill mp-pill-moderado">Nenhum anexo</span>';
-    return `
-    <div class="mp-doc-row" style="flex-direction:column;align-items:stretch;gap:6px;">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">
-        <div class="mp-doc-row__info"><div class="mp-doc-row__title">${attEsc(t.label)}</div>${pill}</div>
-        <div class="mp-doc-row__actions"><button type="button" class="mp-btn mp-btn-ghost mp-btn-sm" data-att-add="${t.key}" style="border-color:var(--verde-suave);color:var(--verde-principal);">📎 Anexar</button></div>
-      </div>
-      ${files.map((f) => `
+// Linhas dos arquivos anexados (Ver / Excluir). Usada também nas linhas de Orientações, PAR-Q e
+// Anamnese em "Documentos do aluno" (documents.js).
+function attFileRowsHtml(files, showType) {
+  return files.map((f) => `
         <div class="mp-doc-hist-row" style="gap:8px;flex-wrap:wrap;">
-          <span style="flex:1 1 220px;">${f.mime === 'application/pdf' ? '📄' : '🖼'} ${attEsc(f.name)} · ${attFmtSize(f.size)}<br><span class="mp-sub" style="font-size:11.5px;">Assinado em ${Utils.formatDateBR(f.signedAt)} · ${attEsc(ATT_METHODS[f.method] || '')}${f.note ? ' · ' + attEsc(f.note) : ''}</span></span>
+          <span style="flex:1 1 220px;">${f.mime === 'application/pdf' ? '📄' : '🖼'} ${attEsc(f.name)} · ${attFmtSize(f.size)}<br><span class="mp-sub" style="font-size:11.5px;">${showType ? attEsc(attTypeLabel(f.type)) + ' · ' : ''}Assinado em ${Utils.formatDateBR(f.signedAt)} · ${attEsc(ATT_METHODS[f.method] || '')}${f.note ? ' · ' + attEsc(f.note) : ''}</span></span>
           <span style="display:flex;gap:10px;">
             <button type="button" class="mp-link-btn" data-att-view="${f.id}">Ver</button>
             <button type="button" class="mp-link-btn" data-att-del="${f.id}" style="color:#A24E33;">Excluir</button>
           </span>
-        </div>`).join('')}
-    </div>`;
-  }).join('');
+        </div>`).join('');
+}
+function attListHtml(student, type) {
+  const files = attFilesOf(student, type);
+  return files.length ? `<div class="mp-doc-attached" style="margin:-4px 0 10px;">${attFileRowsHtml(files, false)}</div>` : '';
+}
+
+function attCardHtml(student) {
+  const total = attTotalBytes(student);
+  // "Outros documentos" + anexos antigos de tipos que não têm mais linha própria (ex.: termo de imagem)
+  const files = (student?.docFiles || []).filter((f) => !['orientacoes', 'parq', 'anamnese'].includes(f.type))
+    .sort((a, b) => String(b.signedAt || '').localeCompare(String(a.signedAt || '')));
+  const pill = files.length
+    ? `<span class="mp-pill mp-pill-leve">${files.length === 1 ? 'Anexado' : files.length + ' anexos'} · ${Utils.formatDateBR(files[0].signedAt)}</span>`
+    : '<span class="mp-pill mp-pill-moderado">Nenhum anexo</span>';
   return `
   <div class="mp-card" style="margin-top:20px;" id="mp-attached-card">
     <h3>📎 Documentos assinados anexados</h3>
-    <div class="mp-sub" style="margin-top:10px;">Quando o aluno devolver o documento assinado (em papel e digitalizado, fotografado ou com assinatura digital do gov.br), anexe aqui. Fica tudo na pasta deste aluno, para ver, imprimir ou compartilhar quando precisar.${total ? ` Espaço usado por este aluno: <strong>${attFmtSize(total)}</strong>.` : ''}</div>
-    ${rows}
+    <div class="mp-sub" style="margin-top:10px;">Para qualquer outro documento do aluno (laudo, atestado, termo específico…). As <strong>Orientações</strong>, o <strong>PAR-Q</strong> e a <strong>Anamnese</strong> são anexados na própria linha, em <em>Documentos do aluno</em>, logo acima.${total ? ` Espaço usado por este aluno: <strong>${attFmtSize(total)}</strong>.` : ''}</div>
+    <div class="mp-doc-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">
+        <div class="mp-doc-row__info"><div class="mp-doc-row__title">Outros documentos</div>${pill}</div>
+        <div class="mp-doc-row__actions"><button type="button" class="mp-btn mp-btn-ghost mp-btn-sm" data-att-add="outros" style="border-color:var(--verde-suave);color:var(--verde-principal);">📎 Anexar</button></div>
+      </div>
+      ${attFileRowsHtml(files, true)}
+    </div>
   </div>`;
 }
 
@@ -314,8 +326,8 @@ window.StudentFiles = {
   TYPES: ATT_TYPES, METHODS: ATT_METHODS,
   filesOf: attFilesOf, last: attLast, totalBytes: attTotalBytes, typeLabel: attTypeLabel,
   prepare: attPrepare, add: attAdd, remove: attRemove, getBlob: attGetBlob,
-  cardHtml: attCardHtml, bind: attBind, openAddDialog: attOpenAddDialog, openViewer: attOpenViewer,
+  cardHtml: attCardHtml, listHtml: attListHtml, bind: attBind, openAddDialog: attOpenAddDialog, openViewer: attOpenViewer,
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['student-files.js'] = 'v1.25.0';
+(window.MP_BUILD = window.MP_BUILD || {})['student-files.js'] = 'v1.25.3';
