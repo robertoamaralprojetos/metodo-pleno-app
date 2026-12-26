@@ -1,60 +1,123 @@
-// Radar Fiscal — lógica (v1.25.1). Funções puras: sem DOM e sem IndexedDB, para serem testáveis.
+// Radar Fiscal — lógica (v1.26.0). Funções puras: sem DOM e sem IndexedDB, para serem testáveis.
 //
-// ATENÇÃO: tudo aqui é ESTIMATIVA para acompanhamento. Limites e alíquotas são parâmetros
-// editáveis (as regras do CNPJ técnico, CBS/IBS, teto do MEI etc. ainda mudam) e os padrões
-// abaixo foram conferidos em 10/12/2026 no parecer "CNPJ técnico, MEI e Simples Nacional".
-// O app mostra números; não aconselha abrir empresa nem substitui um contador.
+// O Radar Fiscal compara DOIS caminhos do personal trainer (profissão regulamentada: não pode ser
+// MEI nem nanoempreendedor):
+//   • Autônomo (pessoa física) com CNPJ técnico — CBS/IBS + INSS + Imposto de Renda (carnê-leão) + ISS;
+//   • Empresa no Simples Nacional (Anexo III ou V, conforme o Fator R) — DAS + INSS/IRRF do pró-labore.
+// Também controla recebimentos, despesas da atividade (livro-caixa) e gera relatório para o contador.
+//
+// ATENÇÃO: tudo aqui é ESTIMATIVA para orientar a conversa com o contador. Todo percentual, valor e
+// tabela é um parâmetro EDITÁVEL (as regras mudam e variam por cidade). Os padrões abaixo foram
+// conferidos em 26/12/2026 e NÃO substituem a confirmação do contador.
 
-const FX_REF_DATE = '2026-12-10';
+const FX_REF_DATE = '2026-12-26';
+const FX_VERSION = 2; // versão do formato dos parâmetros salvos
 
-const FX_DEFAULT_LIMITS = [
-  { key: 'nano', label: 'Nanoempreendedor', value: 40500, note: 'Limite anual de receita (metade do teto atual do MEI).' },
-  { key: 'mei', label: 'MEI', value: 81000, note: 'Teto anual do MEI em vigor; há propostas de aumento em tramitação.' },
-  { key: 'simples1', label: 'Simples Nacional — 1ª faixa', value: 180000, note: 'Até esse valor de receita em 12 meses (1ª faixa).' },
-  { key: 'me', label: 'Microempresa (teto)', value: 360000, note: 'Teto anual da microempresa.' },
-];
-
-// Taxas em % (exceto contador, em R$ por mês).
-const FX_DEFAULT_RATES = {
-  inssAutonomo: 20,   // INSS do autônomo (contribuinte individual), sobre a receita
-  irEfetivo: 0,       // IR efetivo sobre a receita (0 = base dentro da faixa de isenção; ajuste ao seu caso)
-  cbsIbs: 7.9,        // CBS + IBS estimados — só se passar do limite do nanoempreendedor (estimativa do guia)
-  iss: 0,             // ISS do município, se aplicável ao autônomo (ex.: 0 a 5)
-  simples: 6,         // Simples Nacional, Anexo III, 1ª faixa (exige Fator R)
-  fatorRPct: 28,      // pró-labore mínimo sobre a receita para manter o Anexo III
-  inssProLabore: 11,  // INSS sobre o pró-labore
-  contador: 0,        // mensalidade do contador (R$ por mês) — varia por escritório
+// Tabelas padrão (valores de 2026). ate = limite superior da faixa (null = sem limite).
+const FX_DEFAULT_TABLES = {
+  simplesIII: [
+    { ate: 180000, aliq: 6, ded: 0 }, { ate: 360000, aliq: 11.2, ded: 9360 }, { ate: 720000, aliq: 13.5, ded: 17640 },
+    { ate: 1800000, aliq: 16, ded: 35640 }, { ate: 3600000, aliq: 21, ded: 125640 }, { ate: 4800000, aliq: 33, ded: 648000 },
+  ],
+  simplesV: [
+    { ate: 180000, aliq: 15.5, ded: 0 }, { ate: 360000, aliq: 18, ded: 4500 }, { ate: 720000, aliq: 19.5, ded: 9900 },
+    { ate: 1800000, aliq: 20.5, ded: 17100 }, { ate: 3600000, aliq: 23, ded: 62100 }, { ate: 4800000, aliq: 30.5, ded: 540000 },
+  ],
+  // Carnê-leão / IRRF mensal 2026 (mesma tabela progressiva do IRPF)
+  ir: [
+    { ate: 2428.8, aliq: 0, ded: 0 }, { ate: 2826.65, aliq: 7.5, ded: 182.16 }, { ate: 3751.05, aliq: 15, ded: 394.16 },
+    { ate: 4664.68, aliq: 22.5, ded: 675.49 }, { ate: null, aliq: 27.5, ded: 908.73 },
+  ],
+  // Redutor da Lei 15.270/2025: isenção até "isento"; entre "isento" e "ate", reduz: a − b × rendimento.
+  red: { isento: 5000, ate: 7350, a: 978.62, b: 0.133145 },
 };
 
+// Percentuais e valores (R$) editáveis. Contador e CREF começam vazios: o personal preenche.
+const FX_DEFAULT_RATES = {
+  cbsIbs: 7.35,              // % — CBS+IBS 2027 com 30% de redução (profissões regulamentadas, art. 127 LC 214/2025)
+  issTipo: 'fixo',           // 'fixo' (R$ por mês) ou 'pct' (% do faturamento) — varia por município
+  issValor: 0,
+  fatorRPct: 28,             // % — pró-labore mínimo sobre a receita para o Anexo III
+  salarioMinimo: 1621,       // R$
+  tetoInss: 8475.55,         // R$
+  inssPlano: 'simplificado', // 'simplificado' (11% do salário mínimo) ou 'normal' (20% sobre a receita até o teto)
+  inssSimplificadoPct: 11,
+  inssNormalPct: 20,
+  inssProLabore: 11,         // % do pró-labore
+  contador: 0,               // R$ por mês (empresa no Simples)
+  crefPF: 0,                 // R$ por ano — anuidade de pessoa física
+  crefPJ: 0,                 // R$ por ano — anuidade de pessoa jurídica (empresa)
+};
+
+// Categorias de despesa. ded: 'sim' (tende a abater o IR do autônomo), 'nao' (não abate), 'conf' (a confirmar).
+const FX_CATEGORIES = [
+  { key: 'academia', label: 'Taxa ou aluguel pago à academia', ded: 'sim', hint: 'Interpretação do aluguel do espaço de trabalho. Peça nota ou recibo.' },
+  { key: 'material', label: 'Material de consumo (bandas, álcool, toalhas)', ded: 'sim', hint: 'Só consumo, não equipamento.' },
+  { key: 'estudo', label: 'Livros, cursos e materiais de estudo', ded: 'sim', hint: '' },
+  { key: 'entidade', label: 'Contribuições a entidades de classe', ded: 'sim', hint: 'Confirme com o contador se a anuidade do CREF entra aqui.' },
+  { key: 'energia', label: 'Energia e água do local de trabalho', ded: 'sim', hint: 'Só se houver local próprio.' },
+  { key: 'cref', label: 'Anuidade do CREF', ded: 'conf', hint: 'Pergunte ao contador.' },
+  { key: 'combustivel', label: 'Combustível, estacionamento e manutenção do carro', ded: 'nao', hint: 'Locomoção não é dedutível no carnê-leão.' },
+  { key: 'equipamento', label: 'Equipamentos que duram anos (colchonete, halteres)', ded: 'nao', hint: 'São bens duráveis, não consumo.' },
+  { key: 'telefone', label: 'Celular e internet', ded: 'conf', hint: 'Pergunte ao contador.' },
+  { key: 'seguro', label: 'Seguro de responsabilidade civil', ded: 'conf', hint: 'Pergunte ao contador.' },
+  { key: 'outros', label: 'Outras despesas da atividade', ded: 'conf', hint: '' },
+];
+
+const FX_DOC_TYPES = [
+  { key: 'nf', label: 'Nota fiscal' },
+  { key: 'recibo', label: 'Recibo' },
+  { key: 'pix', label: 'Comprovante de Pix/transferência' },
+  { key: 'nenhum', label: 'Sem comprovante' },
+];
+
 const FX_DEFAULTS = {
-  limitKey: 'nano',
-  base: 'ano',          // 'ano' (calendário) ou '12m' (últimos 12 meses)
-  thresholds: [70, 90, 100],
-  limits: { nano: 40500, mei: 81000, simples1: 180000, me: 360000 },
+  ver: FX_VERSION,
+  ackAt: null,            // data em que o personal confirmou que entendeu que é estimativa
+  folha12: 0,             // pró-labore + salários pagos nos últimos 12 meses (R$) — para o Fator R
+  compareMonthly: null,   // receita mensal usada no comparativo (null = média recente)
+  entries: [],            // recebimentos avulsos: { id, date, amount, desc }
+  expenses: [],           // despesas: { id, date, cat, place, amount, doc, fixed, note, fileId, fileName }
+  catFlags: {},           // ajustes do personal: { categoria: 'sim' | 'nao' | 'conf' }
+  dismissedFixed: [],     // sugestões de despesas fixas dispensadas
+  profile: { clt: false, cltSalario: 0, empresas: false, retidoInss: 0, retidoIr: 0, academia: null },
   rates: { ...FX_DEFAULT_RATES },
-  folha12: 0,           // pró-labore + salários pagos nos últimos 12 meses (R$) — para o Fator R
-  compareMonthly: null, // receita mensal usada no comparador (null = média recente)
-  entries: [],          // recebimentos avulsos: { id, date, amount, desc }
+  tables: JSON.parse(JSON.stringify(FX_DEFAULT_TABLES)),
 };
 
 const FX_MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
 const fxNum = (v) => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const fxRound2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+const fxClone = (o) => JSON.parse(JSON.stringify(o));
 
-// Junta os parâmetros salvos com os padrões (sem perder chaves novas em versões futuras).
+// Junta os parâmetros salvos com os padrões. Parâmetros de versões antigas (v1.25.x: limites de
+// MEI/nano e alíquotas do comparador antigo) são descartados; recebimentos avulsos, Fator R e a
+// receita do comparativo são mantidos.
 function fxParams(saved) {
   const s = saved || {};
+  const keepOld = s.ver !== FX_VERSION;
+  const tbl = (k) => (!keepOld && Array.isArray(s.tables && s.tables[k]) && s.tables[k].length ? s.tables[k] : fxClone(FX_DEFAULT_TABLES[k]));
   return {
-    ...FX_DEFAULTS, ...s,
-    limits: { ...FX_DEFAULTS.limits, ...(s.limits || {}) },
-    rates: { ...FX_DEFAULT_RATES, ...(s.rates || {}) },
-    thresholds: Array.isArray(s.thresholds) && s.thresholds.length ? s.thresholds : FX_DEFAULTS.thresholds,
+    ...fxClone(FX_DEFAULTS),
+    ver: FX_VERSION,
+    ackAt: s.ackAt || null,
+    folha12: fxNum(s.folha12),
+    compareMonthly: s.compareMonthly != null && s.compareMonthly !== '' ? fxNum(s.compareMonthly) : null,
     entries: Array.isArray(s.entries) ? s.entries : [],
+    expenses: Array.isArray(s.expenses) ? s.expenses : [],
+    catFlags: !keepOld && s.catFlags && typeof s.catFlags === 'object' ? s.catFlags : {},
+    dismissedFixed: Array.isArray(s.dismissedFixed) ? s.dismissedFixed : [],
+    profile: { ...FX_DEFAULTS.profile, ...(!keepOld && s.profile ? s.profile : {}) },
+    rates: { ...FX_DEFAULT_RATES, ...(!keepOld && s.rates ? s.rates : {}) },
+    tables: {
+      simplesIII: tbl('simplesIII'), simplesV: tbl('simplesV'), ir: tbl('ir'),
+      red: { ...FX_DEFAULT_TABLES.red, ...(!keepOld && s.tables && s.tables.red ? s.tables.red : {}) },
+    },
   };
 }
 
-// Lista única de recebimentos: pagamentos dos alunos + lançamentos avulsos.
+// ---------- Recebimentos ----------
 function fxIncomes(payments, entries) {
   const out = [];
   (payments || []).forEach((p) => {
@@ -72,7 +135,6 @@ function fxSum(incomes, fromISO, toISO) {
   return fxRound2(incomes.filter((i) => i.date >= fromISO && i.date <= toISO).reduce((n, i) => n + i.amount, 0));
 }
 
-// 12 meses de um ano: { ym, label, alunos, avulsos, total, acum }
 function fxMonthlyTotals(incomes, year) {
   const rows = FX_MONTHS.map((label, i) => ({ ym: `${year}-${String(i + 1).padStart(2, '0')}`, label, alunos: 0, avulsos: 0, total: 0, acum: 0 }));
   incomes.forEach((i) => {
@@ -90,7 +152,6 @@ function fxMonthlyTotals(incomes, year) {
 
 function fxLastDayOfMonth(year, month1) { return new Date(year, month1, 0).getDate(); }
 
-// Mês atual + os 11 anteriores.
 function fxRolling12Range(todayISO) {
   const y = Number(todayISO.slice(0, 4)); const m = Number(todayISO.slice(5, 7));
   const end = `${y}-${String(m).padStart(2, '0')}-${String(fxLastDayOfMonth(y, m)).padStart(2, '0')}`;
@@ -99,8 +160,8 @@ function fxRolling12Range(todayISO) {
   return { from: start, to: end };
 }
 
-// Média mensal dos últimos n meses COMPLETOS (sem o mês atual). Antes de haver n meses de
-// histórico, usa só os meses desde o 1º recebimento; sem mês completo, usa o mês atual.
+// Média mensal dos últimos n meses COMPLETOS. Sem histórico suficiente, usa os meses desde o 1º
+// recebimento; sem mês completo, usa o mês atual.
 function fxAvgMonthly(incomes, todayISO, n = 3) {
   if (!incomes.length) return { avg: 0, months: 0 };
   const y = Number(todayISO.slice(0, 4)); const m = Number(todayISO.slice(5, 7));
@@ -120,34 +181,6 @@ function fxAvgMonthly(incomes, todayISO, n = 3) {
   return { avg: fxRound2(total / months.length), months: months.length };
 }
 
-// Medidor: % do limite, nível de alerta (70/90/100) e quanto falta.
-function fxMeter(total, limit, thresholds) {
-  const th = (thresholds || FX_DEFAULTS.thresholds).slice().sort((a, b) => a - b);
-  const pct = limit > 0 ? (total / limit) * 100 : 0;
-  let level = 'ok';
-  if (th[2] != null && pct >= th[2]) level = 't100';
-  else if (th[1] != null && pct >= th[1]) level = 't90';
-  else if (th[0] != null && pct >= th[0]) level = 't70';
-  return { pct, level, remaining: fxRound2(limit - total), over: fxRound2(Math.max(0, total - limit)) };
-}
-
-// Projeção até dezembro com a média recente. year = ano mostrado; só projeta no ano atual.
-function fxProjection(incomes, year, todayISO, limit, avg) {
-  const acc = fxSum(incomes, `${year}-01-01`, `${year}-12-31`);
-  const curYear = Number(todayISO.slice(0, 4));
-  const curMonth = Number(todayISO.slice(5, 7));
-  if (year !== curYear) return { acc, projected: acc, crossMonth: null, alreadyOver: acc >= limit, remainingMonths: 0 };
-  const remaining = 12 - curMonth;
-  const projected = fxRound2(acc + avg * remaining);
-  let crossMonth = null;
-  if (acc < limit && avg > 0) {
-    for (let k = 1; k <= remaining; k++) {
-      if (acc + avg * k >= limit) { crossMonth = `${FX_MONTHS[curMonth - 1 + k]}/${year}`; break; }
-    }
-  }
-  return { acc, projected, crossMonth, alreadyOver: acc >= limit, remainingMonths: remaining };
-}
-
 // Fator R = folha (pró-labore + salários) dos últimos 12 meses ÷ receita dos últimos 12 meses.
 function fxFatorR(folha12, revenue12, minPct) {
   const min = minPct == null ? FX_DEFAULT_RATES.fatorRPct : minPct;
@@ -156,25 +189,172 @@ function fxFatorR(folha12, revenue12, minPct) {
   return { pct, ok: pct >= min, min, missing: pct >= min ? 0 : fxRound2((min / 100) * revenue12 - fxNum(folha12)) };
 }
 
-// Comparador mensal CPF × Simples (estimativa). monthly = receita por mês.
-// annualRevenue/nanoLimit decidem se CBS+IBS entram no CPF (só quando passa do nanoempreendedor).
-function fxCompare(monthly, rates, annualRevenue, nanoLimit) {
-  const r = { ...FX_DEFAULT_RATES, ...(rates || {}) };
-  const R = Math.max(0, fxNum(monthly));
-  const pct = (v) => fxRound2(R * (fxNum(v) / 100));
-  const overNano = annualRevenue > nanoLimit;
-  const pf = {
-    inss: pct(r.inssAutonomo), ir: pct(r.irEfetivo), iss: pct(r.iss), cbs: overNano ? pct(r.cbsIbs) : 0, overNano,
+// ---------- Despesas ----------
+const fxCat = (key) => FX_CATEGORIES.find((c) => c.key === key) || FX_CATEGORIES[FX_CATEGORIES.length - 1];
+const fxFlag = (key, p) => ((p && p.catFlags && p.catFlags[key]) || fxCat(key).ded);
+
+// 12 meses: { ym, label, total, ded, nao, conf, byPlace: { local: valor } }
+function fxExpenseMonthly(expenses, year, p) {
+  const rows = FX_MONTHS.map((label, i) => ({ ym: `${year}-${String(i + 1).padStart(2, '0')}`, label, total: 0, ded: 0, nao: 0, conf: 0, byPlace: {} }));
+  (expenses || []).forEach((e) => {
+    if (!(e.date || '').startsWith(String(year))) return;
+    const v = fxNum(e.amount); if (v <= 0) return;
+    const r = rows[Number(e.date.slice(5, 7)) - 1];
+    const f = fxFlag(e.cat, p);
+    r.total += v; r[f === 'sim' ? 'ded' : f === 'nao' ? 'nao' : 'conf'] += v;
+    const place = (e.place || '').trim() || 'Sem local';
+    r.byPlace[place] = (r.byPlace[place] || 0) + v;
+  });
+  rows.forEach((r) => { r.total = fxRound2(r.total); r.ded = fxRound2(r.ded); r.nao = fxRound2(r.nao); r.conf = fxRound2(r.conf); Object.keys(r.byPlace).forEach((k) => { r.byPlace[k] = fxRound2(r.byPlace[k]); }); });
+  return rows;
+}
+
+// Média mensal de despesas dos últimos n meses completos (ou do mês atual, se não houver histórico).
+function fxAvgExpenses(expenses, todayISO, p, n = 3) {
+  const list = (expenses || []).filter((e) => fxNum(e.amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(e.date || ''));
+  if (!list.length) return { ded: 0, nao: 0, conf: 0, total: 0, months: 0 };
+  const y = Number(todayISO.slice(0, 4)); const m = Number(todayISO.slice(5, 7));
+  const first = list.map((e) => e.date.slice(0, 7)).sort()[0];
+  const yms = [];
+  for (let k = 1; k <= n; k++) {
+    const d = new Date(y, m - 1 - k, 1);
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (ym < first) break;
+    yms.push(ym);
+  }
+  if (!yms.length) yms.push(todayISO.slice(0, 7));
+  const acc = { ded: 0, nao: 0, conf: 0 };
+  list.forEach((e) => {
+    if (!yms.includes(e.date.slice(0, 7))) return;
+    const f = fxFlag(e.cat, p);
+    acc[f === 'sim' ? 'ded' : f === 'nao' ? 'nao' : 'conf'] += fxNum(e.amount);
+  });
+  const k = yms.length;
+  const out = { ded: fxRound2(acc.ded / k), nao: fxRound2(acc.nao / k), conf: fxRound2(acc.conf / k), months: k };
+  out.total = fxRound2(out.ded + out.nao + out.conf);
+  return out;
+}
+
+// Totais por local no ano (para o gráfico): [{ place, total }] em ordem decrescente.
+function fxPlaceTotals(expenses, year) {
+  const map = {};
+  (expenses || []).forEach((e) => {
+    if (!(e.date || '').startsWith(String(year))) return;
+    const v = fxNum(e.amount); if (v <= 0) return;
+    const place = (e.place || '').trim() || 'Sem local';
+    map[place] = (map[place] || 0) + v;
+  });
+  return Object.keys(map).map((place) => ({ place, total: fxRound2(map[place]) })).sort((a, b) => b.total - a.total);
+}
+
+function fxPrevYm(ym) {
+  const y = Number(ym.slice(0, 4)); const m = Number(ym.slice(5, 7));
+  const d = new Date(y, m - 2, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+// Despesas fixas do mês anterior que ainda não foram lançadas neste mês (sugestão de lançamento).
+function fxFixedSuggestions(expenses, todayISO, dismissed) {
+  const cur = todayISO.slice(0, 7); const prev = fxPrevYm(cur);
+  const day = Math.min(Number(todayISO.slice(8, 10)), 28);
+  const out = [];
+  (expenses || []).filter((e) => e.fixed && (e.date || '').startsWith(prev)).forEach((f) => {
+    const key = `${cur}|${f.cat}|${(f.place || '').trim()}`;
+    if ((dismissed || []).includes(key)) return;
+    const already = (expenses || []).some((e) => (e.date || '').startsWith(cur) && e.cat === f.cat && (e.place || '').trim() === (f.place || '').trim());
+    if (already || out.some((o) => o.key === key)) return;
+    out.push({ key, cat: f.cat, place: f.place || '', amount: fxNum(f.amount), doc: f.doc || 'nenhum', date: `${cur}-${String(Math.max(1, Math.min(day, fxLastDayOfMonth(Number(cur.slice(0, 4)), Number(cur.slice(5, 7))))) ).padStart(2, '0')}` });
+  });
+  return out;
+}
+
+// ---------- Impostos ----------
+// Imposto de renda mensal (carnê-leão / IRRF do pró-labore). gross = rendimento tributável;
+// base = rendimento menos INSS e demais deduções.
+function fxIrpf(gross, base, tb) {
+  const b = Math.max(0, base);
+  let t = 0;
+  for (const r of tb.ir) { if (r.ate == null || b <= fxNum(r.ate)) { t = b * (fxNum(r.aliq) / 100) - fxNum(r.ded); break; } }
+  t = Math.max(0, t);
+  const R = tb.red;
+  if (gross <= fxNum(R.isento)) return 0;
+  if (gross <= fxNum(R.ate)) return Math.max(0, t - (fxNum(R.a) - fxNum(R.b) * gross));
+  return t;
+}
+
+// Alíquota efetiva do Simples: (RBT12 × alíquota − parcela a deduzir) ÷ RBT12.
+function fxSimplesAliq(rbt12, rows) {
+  if (!(rbt12 > 0)) return { aliq: fxNum(rows[0].aliq) / 100, over: false };
+  let row = rows[rows.length - 1]; let over = rbt12 > fxNum(row.ate);
+  for (const r of rows) { if (rbt12 <= fxNum(r.ate)) { row = r; over = false; break; } }
+  return { aliq: Math.max(0, (rbt12 * (fxNum(row.aliq) / 100) - fxNum(row.ded)) / rbt12), over };
+}
+
+// Comparativo mensal. R = receita por mês; exp = { ded, nao, conf } (despesas por mês); p = parâmetros.
+function fxCompare(R, exp, p) {
+  const r = p.rates; const tb = p.tables; const pr = p.profile || {};
+  R = Math.max(0, fxNum(R));
+  const e = exp || { ded: 0, nao: 0, conf: 0 };
+  const despesasTotal = fxRound2(fxNum(e.ded) + fxNum(e.nao) + fxNum(e.conf));
+  const sm = fxNum(r.salarioMinimo); const teto = fxNum(r.tetoInss);
+
+  // --- Autônomo (pessoa física, com CNPJ técnico)
+  const cbs = fxRound2(R * (fxNum(r.cbsIbs) / 100));
+  const iss = fxRound2(r.issTipo === 'pct' ? R * (fxNum(r.issValor) / 100) : fxNum(r.issValor));
+  const livro = fxRound2(Math.min(fxNum(e.ded), R)); // despesas que abatem, limitadas ao que recebeu
+  let inssBruto;
+  if (pr.clt) inssBruto = (fxNum(r.inssNormalPct) / 100) * Math.min(R, Math.max(0, teto - fxNum(pr.cltSalario)));
+  else if (r.inssPlano === 'normal') inssBruto = (fxNum(r.inssNormalPct) / 100) * Math.min(Math.max(R, sm), teto);
+  else inssBruto = (fxNum(r.inssSimplificadoPct) / 100) * sm;
+  inssBruto = fxRound2(R > 0 ? inssBruto : 0);
+  const retidoInss = pr.empresas ? Math.min(inssBruto, fxNum(pr.retidoInss)) : 0;
+  const inss = fxRound2(inssBruto - retidoInss);
+  const gross = R - livro;
+  const irBruto = R > 0 ? fxIrpf(gross, gross - inssBruto, tb) : 0;
+  const retidoIr = pr.empresas ? Math.min(irBruto, fxNum(pr.retidoIr)) : 0;
+  const ir = fxRound2(irBruto - retidoIr);
+  const irSemDespesas = fxRound2(R > 0 ? fxIrpf(R, R - inssBruto, tb) : 0);
+  const crefPF = fxRound2(fxNum(r.crefPF) / 12);
+  const pf = { cbs, iss, inss, ir, crefPF, livro, inssBruto, retidoInss, retidoIr, irSemDespesas, economiaDespesas: fxRound2(Math.max(0, irSemDespesas - irBruto)) };
+  pf.total = fxRound2(cbs + iss + inss + ir + crefPF);
+
+  // --- Empresa no Simples Nacional: testa pró-labore para o Anexo III (Fator R) e o mínimo (Anexo V)
+  const rbt12 = R * 12;
+  const mkSn = (proLabore, anexo) => {
+    const al = fxSimplesAliq(rbt12, anexo === 'III' ? tb.simplesIII : tb.simplesV);
+    const das = fxRound2(R * al.aliq);
+    const inssPl = fxRound2(Math.min(proLabore, teto) * (fxNum(r.inssProLabore) / 100));
+    const irPl = fxRound2(proLabore > 0 ? fxIrpf(proLabore, proLabore - inssPl, tb) : 0);
+    const contador = fxRound2(fxNum(r.contador));
+    const cref = fxRound2((fxNum(r.crefPF) + fxNum(r.crefPJ)) / 12);
+    return { anexo, proLabore: fxRound2(proLabore), das, aliq: al.aliq, over: al.over, inss: inssPl, ir: irPl, contador, cref, total: fxRound2(das + inssPl + irPl + contador + cref) };
   };
-  pf.total = fxRound2(pf.inss + pf.ir + pf.iss + pf.cbs);
-  const proLabore = pct(r.fatorRPct);
-  const me = { das: pct(r.simples), proLabore, inssProLabore: fxRound2(proLabore * (fxNum(r.inssProLabore) / 100)), contador: fxRound2(fxNum(r.contador)) };
-  me.total = fxRound2(me.das + me.inssProLabore + me.contador);
-  return { monthly: R, pf, me, diff: fxRound2(pf.total - me.total) };
+  const minFator = (fxNum(r.fatorRPct) / 100) * R;
+  const options = [mkSn(Math.max(minFator, sm), 'III')];
+  if (sm < minFator) options.push(mkSn(sm, 'V'));
+  const sn = options.reduce((a, b) => (b.total < a.total ? b : a));
+  const proLaboreIdeal = fxRound2(Math.max(minFator, sm));
+
+  const sobraPf = fxRound2(R - pf.total - despesasTotal);
+  const sobraSn = fxRound2(R - sn.total - despesasTotal);
+  const diff = fxRound2(pf.total - sn.total); // > 0: a empresa custa menos
+  return { R, despesasTotal, pf, sn, options, proLaboreIdeal, sobraPf, sobraSn, diff, best: Math.abs(diff) < 0.005 ? 'igual' : (diff > 0 ? 'sn' : 'pf') };
+}
+
+// Ponto de virada: menor receita mensal (passo de R$ 100) a partir da qual a empresa no Simples passa a
+// custar menos do que o autônomo, com as mesmas despesas por mês. Devolve { point, below }.
+function fxCrossover(exp, p) {
+  let prev = null;
+  for (let R = 500; R <= 60000; R += 100) {
+    const c = fxCompare(R, exp, p);
+    const best = c.best === 'igual' ? prev : c.best;
+    if (prev && best && best !== prev) return { point: R, from: prev, to: best };
+    if (best) prev = best;
+  }
+  return { point: null, from: prev, to: prev };
 }
 
 // ---------- Relatório para o contador ----------
-// Matriz aluno × mês do ano: [{ name, months[12], total }] + linha "Lançamentos avulsos".
 function fxByStudent(incomes, year, studentNames) {
   const map = new Map();
   incomes.forEach((i) => {
@@ -190,12 +370,12 @@ function fxByStudent(incomes, year, studentNames) {
 
 const fxCsvNum = (n) => String(fxRound2(n).toFixed(2)).replace('.', ',');
 const fxCsvText = (t) => `"${String(t == null ? '' : t).replace(/"/g, '""')}"`;
+const FX_FLAG_LABEL = { sim: 'Tende a abater', nao: 'Não abate', conf: 'A confirmar' };
 
-// CSV (separador ;, vírgula decimal, com BOM no download) para abrir direto no Excel/Planilhas.
-function fxAccountantCsv({ year, incomes, studentNames, identity, entries }) {
+function fxAccountantCsv({ year, incomes, studentNames, identity, entries, expenses, params }) {
   const L = [];
   const monthly = fxMonthlyTotals(incomes, year);
-  L.push(['Relatório de recebimentos', year].map(fxCsvText).join(';'));
+  L.push(['Relatório de recebimentos e despesas', year].map(fxCsvText).join(';'));
   if (identity) {
     if (identity.name) L.push(['Profissional', identity.name].map(fxCsvText).join(';'));
     if (identity.cpf) L.push(['CPF', identity.cpf].map(fxCsvText).join(';'));
@@ -213,16 +393,24 @@ function fxAccountantCsv({ year, incomes, studentNames, identity, entries }) {
   L.push(['Lançamentos avulsos', 'Data', 'Valor (R$)'].map(fxCsvText).join(';'));
   avulsos.forEach((e) => L.push([fxCsvText(e.desc || 'Recebimento avulso'), e.date, fxCsvNum(fxNum(e.amount))].join(';')));
   L.push('');
-  L.push(fxCsvText('Estimativa para acompanhamento, baseada nos pagamentos registrados no app. Não substitui a escrituração contábil.'));
+  const desp = (expenses || []).filter((e) => (e.date || '').startsWith(String(year))).sort((a, b) => a.date.localeCompare(b.date));
+  L.push(['Despesas da atividade', 'Data', 'Local ou fornecedor', 'Valor (R$)', 'Comprovante', 'Abate o IR do autônomo?'].map(fxCsvText).join(';'));
+  desp.forEach((e) => L.push([fxCsvText(fxCat(e.cat).label), e.date, fxCsvText(e.place || ''), fxCsvNum(fxNum(e.amount)),
+    fxCsvText((FX_DOC_TYPES.find((d) => d.key === e.doc) || FX_DOC_TYPES[3]).label), fxCsvText(FX_FLAG_LABEL[fxFlag(e.cat, params)])].join(';')));
+  L.push(['Total de despesas', '', '', fxCsvNum(desp.reduce((n, e) => n + fxNum(e.amount), 0)), '', ''].map((v, i) => (i === 0 ? fxCsvText(v) : v)).join(';'));
+  L.push('');
+  L.push(fxCsvText('Estimativa para acompanhamento, baseada nos registros do app. Não substitui a escrituração contábil. Confirme com o seu contador.'));
   return L.join('\r\n');
 }
 
 window.FiscalLogic = {
-  REF_DATE: FX_REF_DATE, DEFAULT_LIMITS: FX_DEFAULT_LIMITS, DEFAULT_RATES: FX_DEFAULT_RATES, DEFAULTS: FX_DEFAULTS, MONTHS: FX_MONTHS,
+  REF_DATE: FX_REF_DATE, VERSION: FX_VERSION, DEFAULT_TABLES: FX_DEFAULT_TABLES, DEFAULT_RATES: FX_DEFAULT_RATES, DEFAULTS: FX_DEFAULTS,
+  CATEGORIES: FX_CATEGORIES, DOC_TYPES: FX_DOC_TYPES, MONTHS: FX_MONTHS, FLAG_LABEL: FX_FLAG_LABEL,
   params: fxParams, incomes: fxIncomes, sum: fxSum, monthlyTotals: fxMonthlyTotals, rolling12Range: fxRolling12Range,
-  avgMonthly: fxAvgMonthly, meter: fxMeter, projection: fxProjection, fatorR: fxFatorR, compare: fxCompare,
-  byStudent: fxByStudent, accountantCsv: fxAccountantCsv, num: fxNum, round2: fxRound2,
+  avgMonthly: fxAvgMonthly, fatorR: fxFatorR, cat: fxCat, flag: fxFlag, expenseMonthly: fxExpenseMonthly, avgExpenses: fxAvgExpenses,
+  placeTotals: fxPlaceTotals, fixedSuggestions: fxFixedSuggestions, irpf: fxIrpf, simplesAliq: fxSimplesAliq, compare: fxCompare,
+  crossover: fxCrossover, byStudent: fxByStudent, accountantCsv: fxAccountantCsv, num: fxNum, round2: fxRound2, clone: fxClone,
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['fiscal-logic.js'] = 'v1.25.1';
+(window.MP_BUILD = window.MP_BUILD || {})['fiscal-logic.js'] = 'v1.26.0';

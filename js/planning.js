@@ -277,9 +277,8 @@ function planRenderHtml() {
   <div class="mp-card" style="margin-top:20px;">
     <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
       <h3 style="margin-bottom:0;">Sequência da aula — ${fmtDate(planDate)}${plan?.ficha ? ` <span class="mp-pill mp-pill-moderado">Ficha ${plan.ficha}</span>` : ''}</h3>
-      ${itens.length ? `<button class="mp-btn mp-btn-outline" style="color:var(--verde-principal);border-color:var(--verde-suave);" id="mp-plan-print" type="button">🖨 Imprimir plano (backup sem internet)</button>` : ''}
     </div>
-    <div class="mp-sub" style="margin-top:10px;">${itens.length ? 'Leve este plano impresso para lugares sem internet — anote os valores reais à mão e transcreva no painel depois.' : 'Nenhum exercício adicionado ainda para esta data.'}</div>
+    <div class="mp-sub" style="margin-top:10px;">${itens.length ? `Abaixo estão os exercícios planejados para a aula de ${fmtDate(planDate)}. Para mudar série, repetição, carga ou descanso, toque em Editar na linha do exercício.` : 'Nenhum exercício adicionado ainda para esta data.'}</div>
     ${materialBoxHtml(itens, 'Material necessário para esta aula')}
     ${itens.length ? `
     <div class="mp-table-scroll">
@@ -448,9 +447,6 @@ function planBindEvents(container) {
     });
   });
 
-  const printBtn = container.querySelector('#mp-plan-print');
-  if (printBtn) printBtn.addEventListener('click', () => window.print());
-
   // ---------- Fichas de treino ----------
   container.querySelectorAll('[data-ficha-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -518,4 +514,4 @@ function planBindEvents(container) {
 window.PlanningView = { renderHtml: planRenderHtml, bindEvents: planBindEvents };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['planning.js'] = 'v1.25.1';
+(window.MP_BUILD = window.MP_BUILD || {})['planning.js'] = 'v1.26.0';

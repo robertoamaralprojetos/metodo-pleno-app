@@ -1,6 +1,6 @@
 // Shell do app, cabeçalho, abas e orquestração de render — Método Pleno
 
-const APP_VERSION = 'v1.25.3';
+const APP_VERSION = 'v1.26.0';
 
 // Verificação de integridade: cada arquivo do app grava seu carimbo de versão em window.MP_BUILD.
 // Se algum arquivo estiver ausente, sem carimbo (versão antiga) ou abaixo da versão mínima daqui,
@@ -37,7 +37,7 @@ const MODULE_MIN = {
   'admin.js': 'v1.19.7',
   'anamnesis.js': 'v1.25.1',
   'progression.js': 'v1.19.0',
-  'planning.js': 'v1.25.1',
+  'planning.js': 'v1.26.0',
   'execution.js': 'v1.25.1',
   'dashboard.js': 'v1.19.0',
   'evaluation.js': 'v1.19.3',
@@ -47,9 +47,9 @@ const MODULE_MIN = {
   'skinfold.js': 'v1.21.1',
   'backup.js': 'v1.25.1',
   'report-history.js': 'v1.25.1',
-  'fiscal-logic.js': 'v1.25.1',
-  'fiscal.js': 'v1.25.1',
-  'app.js': 'v1.25.3',
+  'fiscal-logic.js': 'v1.26.0',
+  'fiscal.js': 'v1.26.0',
+  'app.js': 'v1.26.0',
 };
 
 function versionParts(v) {
@@ -462,4 +462,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.25.3';
+(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.26.0';
