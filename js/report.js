@@ -158,7 +158,8 @@ function repHtml(model, opts) {
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
           ${repTile(f.count, 'treinos no período')}${repTile(repFmt(f.avgPerWeek), 'treinos por semana (média)')}${repTile(f.streak, f.streakBefore > 0 ? 'semanas seguidas (inclui semanas antes do período)' : 'semanas seguidas')}${f.prevCount > 0 ? repTile(cmp, `vs. período anterior (${f.prevCount})`) : ''}
         </div>
-        <div style="font-size:12px;color:#666;margin-bottom:4px;">Treinos por ${f.monthly ? 'mês' : 'semana'}:</div>${repBarsSvg(f.buckets)}`));
+        <div style="font-size:12px;color:#666;margin-bottom:4px;">Treinos por ${f.monthly ? 'mês' : 'semana'}:</div>${repBarsSvg(f.buckets)}`)
+      + ((model.noShows || []).length ? `<div style="margin:-8px 0 18px;padding:8px 12px;border-left:4px solid #b9770e;background:#fdf3e1;border-radius:6px;font-size:13px;"><strong>Faltas sem aviso: ${model.noShows.length}</strong> (${model.noShows.map((d) => Utils.formatDateBR(d)).join(', ')}). A aula foi computada porque a falta não foi comunicada ao professor.</div>` : ''));
   }
 
   // Conquistas
@@ -491,4 +492,4 @@ function repBindEvents(container) {
 window.ReportView = { renderHtml: repRenderHtml, bindEvents: repBindEvents, whatsText: repWhatsText, buildModel: repBuildModel, html: repHtml };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['report.js'] = 'v1.25.1';
+(window.MP_BUILD = window.MP_BUILD || {})['report.js'] = 'v1.26.1';

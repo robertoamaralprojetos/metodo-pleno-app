@@ -117,7 +117,9 @@ function fvCompareHtml(p, cmp, avg, cross) {
       ${row('Sobra no mês', money(cmp.sobraPf), money(cmp.sobraSn), true, 'receita menos impostos, taxas e despesas')}
     </tbody></table></div>`;
   let rec;
-  if (cmp.R <= 0) rec = fvBox('#eef3ef', '#1F3D30', 'Informe uma receita mensal (ou lance recebimentos) para ver a comparação.');
+  const faltam = FiscalLogic.missing(p);
+  if (faltam.length) rec = `<div style="margin-top:10px;padding:12px 14px;border-radius:10px;background:#fff3c4;border:1px solid #e3cf7a;color:#1b1b1b;font-size:13.5px;line-height:1.45;"><strong>Ainda não dá para recomendar um caminho.</strong> Para a comparação ser justa, faltam estes dados em <a href="#fx-params" data-fx-goto="fx-params" style="color:#000;font-weight:700;">Parâmetros fiscais</a>:<ul style="margin:6px 0 0 18px;padding:0;">${faltam.map((t) => `<li>${t}</li>`).join('')}</ul><div style="font-size:12px;margin-top:6px;">A tabela acima usa zero nesses itens, por isso o resultado ainda não vale como indicação.</div></div>`;
+  else if (cmp.R <= 0) rec = fvBox('#eef3ef', '#1F3D30', 'Informe uma receita mensal (ou lance recebimentos) para ver a comparação.');
   else {
     const menor = cmp.best === 'sn' ? 'a <strong>empresa no Simples</strong>' : cmp.best === 'pf' ? 'o <strong>autônomo (CNPJ técnico)</strong>' : 'os dois caminhos';
     const eco = fvBRL(Math.abs(cmp.diff));
@@ -129,8 +131,8 @@ function fvCompareHtml(p, cmp, avg, cross) {
     } else virada = ' Neste cenário não há ponto de virada na faixa analisada.';
     rec = fvBox('#e8f3e9', '#1d3d27', `<strong>Com ${fvBRL(cmp.R)} por mês, ${menor} custa menos${cmp.best === 'igual' ? '' : `: cerca de ${eco} a menos por mês`}.</strong>${virada}<div style="font-size:12px;margin-top:6px;">${fvDisc}</div>`);
   }
-  const sug = cmp.R > 0 ? `<div class="mp-sub" style="margin:10px 0 0;">💡 <strong>Pró-labore sugerido na empresa: ${fvBRL(cmp.proLaboreIdeal)} por mês.</strong> ${sn.anexo === 'III' ? `É o valor que mantém o Fator R em ${fvPct(FiscalLogic.num(r.fatorRPct), 0)} e permite o Anexo III (alíquota menor).` : `Com o pró-labore no mínimo (Anexo V) o resultado fica mais barato nesta receita.`} ${cmp.options.length > 1 ? `Comparei os dois (Anexo III com Fator R × Anexo V) e usei o mais barato.` : ''}</div>` : '';
-  const over = sn.over ? fvBox('#fbe9dc', '#7a3510', 'Essa receita anual passa do teto do Simples Nacional. Procure o contador.') : '';
+  const sug = (cmp.R > 0 && !faltam.length) ? `<div class="mp-sub" style="margin:10px 0 0;">💡 <strong>Pró-labore sugerido na empresa: ${fvBRL(cmp.proLaboreIdeal)} por mês.</strong> ${sn.anexo === 'III' ? `É o valor que mantém o Fator R em ${fvPct(FiscalLogic.num(r.fatorRPct), 0)} e permite o Anexo III (alíquota menor).` : `Com o pró-labore no mínimo (Anexo V) o resultado fica mais barato nesta receita.`} ${cmp.options.length > 1 ? `Comparei os dois (Anexo III com Fator R × Anexo V) e usei o mais barato.` : ''}</div>` : '';
+  const over = (sn.over && !faltam.length) ? fvBox('#fbe9dc', '#7a3510', 'Essa receita anual passa do teto do Simples Nacional. Procure o contador.') : '';
   return html + rec + sug + over;
 }
 
@@ -334,7 +336,8 @@ async function fvBind(container) {
         <div class="mp-field"><label>Como o seu município cobra?</label><select data-fx-rate="issTipo"><option value="fixo" ${r.issTipo === 'fixo' ? 'selected' : ''}>Valor fixo por mês (R$)</option><option value="pct" ${r.issTipo === 'pct' ? 'selected' : ''}>% do faturamento</option></select></div>
         ${fvNumField(r.issTipo === 'pct' ? 'ISS (% do faturamento)' : 'ISS (R$ por mês)', 'data-fx-rate="issValor"', r.issValor)}
       </div>
-      <div class="mp-sub" style="margin:0;font-size:12px;">Começa vazio: pergunte à prefeitura ou ao contador. Fonte: legislação municipal.</div>
+      <label style="display:flex;gap:8px;align-items:center;font-size:13.5px;margin:6px 0;"><input type="checkbox" data-fx-rate="issNaoCobra" ${r.issNaoCobra ? 'checked' : ''}> Meu município não cobra ISS do autônomo (zero é a resposta certa)</label>
+      <div class="mp-sub" style="margin:0;font-size:12px;">Começa vazio: pergunte à prefeitura ou ao contador. Sem preencher o ISS (ou marcar acima), o app não recomenda. Fonte: legislação municipal.</div>
       ${fvH4('INSS do autônomo')}
       <div class="mp-form-row mp-row3">
         ${fvNumField('Salário mínimo (R$)', 'data-fx-rate="salarioMinimo"', r.salarioMinimo)}
@@ -370,7 +373,9 @@ async function fvBind(container) {
         ${fvNumField('CREF pessoa física (R$ por ano)', 'data-fx-rate="crefPF"', r.crefPF)}
         ${fvNumField('CREF pessoa jurídica (R$ por ano)', 'data-fx-rate="crefPJ"', r.crefPJ)}
       </div>
-      <div class="mp-sub" style="margin:0;font-size:12px;">Começam vazios: consulte o seu CREF regional e o seu contador. Na empresa, vale pagar o CREF das duas formas.</div>
+      ${[['PF', 'pessoa física'], ['PJ', 'pessoa jurídica']].map(([k, nome]) => `<div class="mp-form-row mp-row3"><div class="mp-field"><label>CREF ${nome}: pagamento</label><select data-fx-rate="cref${k}Forma"><option value="avista" ${r['cref' + k + 'Forma'] !== 'parcelado' ? 'selected' : ''}>À vista</option><option value="parcelado" ${r['cref' + k + 'Forma'] === 'parcelado' ? 'selected' : ''}>Parcelado</option></select></div>${r['cref' + k + 'Forma'] === 'parcelado' ? fvNumField('Em quantas vezes?', `data-fx-rate="cref${k}Parcelas"`, r['cref' + k + 'Parcelas'], '1') : '<div></div>'}<div class="mp-field"><label>${r['cref' + k + 'Forma'] === 'parcelado' ? 'Mês da 1ª parcela' : 'Mês do pagamento'}</label><select data-fx-rate="cref${k}Mes">${FiscalLogic.MONTHS.map((m, i) => `<option value="${i + 1}" ${Number(r['cref' + k + 'Mes']) === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div></div>`).join('')}
+      <div class="mp-sub" style="margin:0;font-size:12px;">Começam vazios: consulte o seu CREF regional e o seu contador (e confirme se o CREF pessoa jurídica também pode ser parcelado). Na empresa, vale pagar o CREF das duas formas. Para decidir, o comparativo usa a média mensal do ano; o quadro abaixo mostra quanto sai em cada mês.</div>
+      ${(() => { const cc = FiscalLogic.crefCash(p); return cc.total.some((v) => v > 0) ? `<div class="mp-table-scroll" style="margin-top:8px;"><table class="mp-table"><thead><tr><th>CREF por mês</th>${FiscalLogic.MONTHS.map((m) => `<th style="text-align:right;">${m}</th>`).join('')}</tr></thead><tbody><tr><td>Pessoa física</td>${cc.pf.map((v) => `<td style="text-align:right;">${v ? fvBRL(v) : '—'}</td>`).join('')}</tr><tr><td>Pessoa jurídica</td>${cc.pj.map((v) => `<td style="text-align:right;">${v ? fvBRL(v) : '—'}</td>`).join('')}</tr></tbody></table></div>` : ''; })()}
       <div class="mp-form-actions" style="justify-content:flex-start;margin-top:12px;"><button type="button" class="mp-btn mp-btn-ghost" id="fx-reset" style="color:var(--texto-suave);border-color:var(--borda);">Restaurar valores padrão</button></div>
     </details>`;
 
@@ -389,7 +394,7 @@ async function fvBind(container) {
     q('#fx-ret-inss')?.addEventListener('change', (e) => keepOpen(() => fvSave((x) => { x.profile.retidoInss = FiscalLogic.num(e.target.value); })));
     q('#fx-ret-ir')?.addEventListener('change', (e) => keepOpen(() => fvSave((x) => { x.profile.retidoIr = FiscalLogic.num(e.target.value); })));
     q('#fx-folha')?.addEventListener('change', (e) => keepOpen(() => fvSave((x) => { x.folha12 = FiscalLogic.num(e.target.value); })));
-    on('[data-fx-rate]', 'change', (ev) => { const inp = ev.target; const k = inp.dataset.fxRate; keepOpen(() => fvSave((x) => { x.rates[k] = (k === 'issTipo' || k === 'inssPlano') ? inp.value : FiscalLogic.num(inp.value); })); });
+    on('[data-fx-rate]', 'change', (ev) => { const inp = ev.target; const k = inp.dataset.fxRate; keepOpen(() => fvSave((x) => { x.rates[k] = (k === 'issTipo' || k === 'inssPlano' || /^cref(PF|PJ)Forma$/.test(k)) ? inp.value : (k === 'issNaoCobra' ? inp.checked : FiscalLogic.num(inp.value)); })); });
     on('[data-fx-tb]', 'change', (ev) => { const [k, i, f] = ev.target.dataset.fxTb.split('|'); const v = FiscalLogic.num(ev.target.value); keepOpen(() => fvSave((x) => { x.tables[k][Number(i)][f] = v; })); });
     on('[data-fx-red]', 'change', (ev) => { const f = ev.target.dataset.fxRed; const v = FiscalLogic.num(ev.target.value); keepOpen(() => fvSave((x) => { x.tables.red[f] = v; })); });
     q('#fx-reset')?.addEventListener('click', async () => {
@@ -490,4 +495,4 @@ async function fvBind(container) {
 window.FiscalView = { renderHtml: fvRenderHtml, bindEvents: fvBind };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['fiscal.js'] = 'v1.26.0';
+(window.MP_BUILD = window.MP_BUILD || {})['fiscal.js'] = 'v1.26.1';

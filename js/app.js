@@ -1,6 +1,6 @@
 // Shell do app, cabeçalho, abas e orquestração de render — Método Pleno
 
-const APP_VERSION = 'v1.26.0';
+const APP_VERSION = 'v1.26.1';
 
 // Verificação de integridade: cada arquivo do app grava seu carimbo de versão em window.MP_BUILD.
 // Se algum arquivo estiver ausente, sem carimbo (versão antiga) ou abaixo da versão mínima daqui,
@@ -22,8 +22,8 @@ const MODULE_MIN = {
   'postural.js': 'v1.23.0',
   'monitor-logic.js': 'v1.19.0',
   'monitor.js': 'v1.13.1',
-  'report-logic.js': 'v1.25.1',
-  'report.js': 'v1.25.1',
+  'report-logic.js': 'v1.26.1',
+  'report.js': 'v1.26.1',
   'pin-lock.js': 'v1.16.0',
   'settings.js': 'v1.25.1',
   'profile.js': 'v1.25.1',
@@ -33,12 +33,12 @@ const MODULE_MIN = {
   'student-files.js': 'v1.25.3',
   'registration.js': 'v1.25.1',
   'payment-logic.js': 'v1.19.7',
-  'payments.js': 'v1.19.7',
+  'payments.js': 'v1.26.1',
   'admin.js': 'v1.19.7',
   'anamnesis.js': 'v1.25.1',
   'progression.js': 'v1.19.0',
   'planning.js': 'v1.26.0',
-  'execution.js': 'v1.25.1',
+  'execution.js': 'v1.26.1',
   'dashboard.js': 'v1.19.0',
   'evaluation.js': 'v1.19.3',
   'physical-evaluation.js': 'v1.23.0',
@@ -47,9 +47,9 @@ const MODULE_MIN = {
   'skinfold.js': 'v1.21.1',
   'backup.js': 'v1.25.1',
   'report-history.js': 'v1.25.1',
-  'fiscal-logic.js': 'v1.26.0',
-  'fiscal.js': 'v1.26.0',
-  'app.js': 'v1.26.0',
+  'fiscal-logic.js': 'v1.26.1',
+  'fiscal.js': 'v1.26.1',
+  'app.js': 'v1.26.1',
 };
 
 function versionParts(v) {
@@ -462,4 +462,4 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.26.0';
+(window.MP_BUILD = window.MP_BUILD || {})['app.js'] = 'v1.26.1';

@@ -9,7 +9,7 @@ function payRenderHtml() {
   const cycles = PaymentLogic.buildCycles(student, payments);
   const cycle = cycles.length ? cycles[cycles.length - 1] : null;
   const contratadas = Number(student.monthlySessionsCount) || 0;
-  const dadas = cycle ? PaymentLogic.countClassDaysInRange(AppState.data.sessions, cycle.start, cycle.end) : 0;
+  const dadas = cycle ? PaymentLogic.countClassDaysInRange([...AppState.data.sessions, ...(AppState.data.dailyMeta || []).filter((m) => m.noShow)], cycle.start, cycle.end) : 0;
   const faltam = Math.max(0, contratadas - dadas);
   const proximoPagamento = cycle ? Utils.addDaysISO(cycle.end, 1) : null;
   const allCancels = AppState.data.cancellations || [];
@@ -355,4 +355,4 @@ window.MakeupLink = { onSession: makeupOnSession, dateDialog: makeupDateDialog }
 window.PaymentsView = { renderHtml: payRenderHtml, bindEvents: payBindEvents };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['payments.js'] = 'v1.19.7';
+(window.MP_BUILD = window.MP_BUILD || {})['payments.js'] = 'v1.26.1';

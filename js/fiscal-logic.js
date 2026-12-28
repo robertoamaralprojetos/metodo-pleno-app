@@ -47,6 +47,13 @@ const FX_DEFAULT_RATES = {
   contador: 0,               // R$ por mês (empresa no Simples)
   crefPF: 0,                 // R$ por ano — anuidade de pessoa física
   crefPJ: 0,                 // R$ por ano — anuidade de pessoa jurídica (empresa)
+  crefPFForma: 'avista',     // 'avista' ou 'parcelado'
+  crefPFParcelas: 6,         // nº de parcelas (se parcelado)
+  crefPFMes: 1,              // mês do pagamento (à vista) ou da 1ª parcela (1 a 12)
+  crefPJForma: 'avista',
+  crefPJParcelas: 6,
+  crefPJMes: 1,
+  issNaoCobra: false,        // true = o município não cobra ISS do autônomo (zero é uma resposta consciente)
 };
 
 // Categorias de despesa. ded: 'sim' (tende a abater o IR do autônomo), 'nao' (não abate), 'conf' (a confirmar).
@@ -354,6 +361,35 @@ function fxCrossover(exp, p) {
   return { point: null, from: prev, to: prev };
 }
 
+// Dados que faltam para o app poder recomendar um caminho. Sem eles, o comparativo não indica nada.
+function fxMissing(p) {
+  const r = p.rates; const out = [];
+  if (!(fxNum(r.contador) > 0)) out.push('valor do contador');
+  if (!(fxNum(r.crefPF) > 0)) out.push('CREF pessoa física');
+  if (!(fxNum(r.crefPJ) > 0)) out.push('CREF pessoa jurídica');
+  if (!r.issNaoCobra && !(fxNum(r.issValor) > 0)) out.push('ISS do autônomo (ou marque que o município não cobra)');
+  return out;
+}
+
+// Quanto sai de CREF em cada mês (12 posições, jan a dez), conforme à vista ou parcelado.
+// A anuidade se repete todo ano, então as parcelas que passam de dezembro voltam para janeiro.
+function fxCrefCash(p) {
+  const r = p.rates; const rows = Array(12).fill(0);
+  const add = (valor, forma, n, mes) => {
+    valor = fxNum(valor); if (!(valor > 0)) return;
+    const m0 = Math.min(12, Math.max(1, Math.round(fxNum(mes) || 1))) - 1;
+    if (forma === 'parcelado') {
+      const k = Math.min(12, Math.max(1, Math.round(fxNum(n) || 1)));
+      for (let i = 0; i < k; i++) rows[(m0 + i) % 12] += valor / k;
+    } else rows[m0] += valor;
+  };
+  add(r.crefPF, r.crefPFForma, r.crefPFParcelas, r.crefPFMes);
+  const pj = { pf: rows.slice() };
+  const base = rows.slice();
+  add(r.crefPJ, r.crefPJForma, r.crefPJParcelas, r.crefPJMes);
+  return { total: rows.map(fxRound2), pf: base.map(fxRound2), pj: rows.map((v, i) => fxRound2(v - base[i])) };
+}
+
 // ---------- Relatório para o contador ----------
 function fxByStudent(incomes, year, studentNames) {
   const map = new Map();
@@ -409,8 +445,8 @@ window.FiscalLogic = {
   params: fxParams, incomes: fxIncomes, sum: fxSum, monthlyTotals: fxMonthlyTotals, rolling12Range: fxRolling12Range,
   avgMonthly: fxAvgMonthly, fatorR: fxFatorR, cat: fxCat, flag: fxFlag, expenseMonthly: fxExpenseMonthly, avgExpenses: fxAvgExpenses,
   placeTotals: fxPlaceTotals, fixedSuggestions: fxFixedSuggestions, irpf: fxIrpf, simplesAliq: fxSimplesAliq, compare: fxCompare,
-  crossover: fxCrossover, byStudent: fxByStudent, accountantCsv: fxAccountantCsv, num: fxNum, round2: fxRound2, clone: fxClone,
+  crossover: fxCrossover, missing: fxMissing, crefCash: fxCrefCash, byStudent: fxByStudent, accountantCsv: fxAccountantCsv, num: fxNum, round2: fxRound2, clone: fxClone,
 };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['fiscal-logic.js'] = 'v1.26.0';
+(window.MP_BUILD = window.MP_BUILD || {})['fiscal-logic.js'] = 'v1.26.1';

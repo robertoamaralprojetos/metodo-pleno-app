@@ -166,6 +166,9 @@ function execRenderHtml() {
       <h3 style="margin-bottom:0;">Executar plano da aula</h3>
       <div class="mp-field" style="margin:0;"><input type="date" id="mp-exec-date" value="${execDate}"></div>
     </div>
+    ${dailyMeta && dailyMeta.noShow
+      ? `<div class="mp-inline-alert mp-inline-alert-moderado" style="margin-top:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;"><span>🚫 <strong>Falta sem aviso registrada em ${Utils.formatDateBR(execDate)}.</strong> Conta como aula dada e aparece no relatório de frequência.</span><button type="button" class="mp-btn mp-btn-ghost" id="mp-noshow-undo" style="padding:4px 12px;">Desfazer</button></div>`
+      : `<div style="margin-top:12px;"><button type="button" class="mp-btn mp-btn-ghost" id="mp-noshow-set" style="border-color:var(--verde-suave);color:var(--verde-principal);">🚫 Aluno faltou e não avisou</button><span class="mp-sub" style="margin-left:8px;font-size:12px;">Registra a falta e conta uma aula dada.</span></div>`}
     ${lastClass ? `<div class="mp-inline-alert mp-inline-alert-${lastClass.level}" style="margin-top:12px;">${Utils.escapeHtml(lastClass.text)}</div>` : ''}
     ${reviewDue ? `<div class="mp-inline-alert mp-inline-alert-${reviewDue.level}" style="margin-top:12px;">${Utils.escapeHtml(reviewDue.text)}</div>` : ''}
     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">
@@ -329,6 +332,19 @@ function execBindEvents(container) {
     window.print();
   });
   CheckinView.bindEvents(container, AppState.execDate);
+  container.querySelector('#mp-noshow-set')?.addEventListener('click', async () => {
+    const meta = ensureDailyMeta(AppState.execDate);
+    meta.noShow = true;
+    render();
+    await AppShell.guardedPut(DB.STORES.dailySessionMeta, meta);
+    Utils.toast('Falta sem aviso registrada: conta como aula dada ✓', 'success');
+  });
+  container.querySelector('#mp-noshow-undo')?.addEventListener('click', async () => {
+    const meta = ensureDailyMeta(AppState.execDate);
+    meta.noShow = false;
+    render();
+    await AppShell.guardedPut(DB.STORES.dailySessionMeta, meta);
+  });
   const execDateInput = container.querySelector('#mp-exec-date');
   if (execDateInput) execDateInput.addEventListener('change', () => { AppState.execDate = execDateInput.value; render(); });
 
@@ -552,4 +568,4 @@ function execBindEvents(container) {
 window.ExecutionView = { renderHtml: execRenderHtml, bindEvents: execBindEvents, BORG_LABELS, borgPillClass };
 
 // Carimbo de versão (verificação de integridade do app — ver app.js)
-(window.MP_BUILD = window.MP_BUILD || {})['execution.js'] = 'v1.25.1';
+(window.MP_BUILD = window.MP_BUILD || {})['execution.js'] = 'v1.26.1';
